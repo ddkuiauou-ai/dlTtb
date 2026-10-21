@@ -1,0 +1,776 @@
+{
+  "date": "2026-10-09",
+  "timezone": "Asia/Seoul",
+  "node": "24.19.0",
+  "pnpm": "12.9.1",
+  "versions": {
+    "@clerk/react": "6.17.7",
+    "@daypicker/react": "10.0.2",
+    "@hookform/resolvers": "5.9.1",
+    "@radix-ui/react-accordion": "1.2.21",
+    "@radix-ui/react-alert-dialog": "1.1.24",
+    "@radix-ui/react-aspect-ratio": "1.1.16",
+    "@radix-ui/react-avatar": "1.2.7",
+    "@radix-ui/react-checkbox": "1.3.12",
+    "@radix-ui/react-collapsible": "1.1.21",
+    "@radix-ui/react-context-menu": "2.3.8",
+    "@radix-ui/react-dialog": "1.2.0",
+    "@radix-ui/react-dropdown-menu": "2.1.25",
+    "@radix-ui/react-hover-card": "1.1.24",
+    "@radix-ui/react-label": "2.1.16",
+    "@radix-ui/react-menubar": "1.1.25",
+    "@radix-ui/react-navigation-menu": "1.3.0",
+    "@radix-ui/react-popover": "1.2.0",
+    "@radix-ui/react-progress": "1.1.17",
+    "@radix-ui/react-radio-group": "1.4.8",
+    "@radix-ui/react-scroll-area": "1.3.0",
+    "@radix-ui/react-select": "2.3.8",
+    "@radix-ui/react-separator": "1.1.16",
+    "@radix-ui/react-slider": "1.5.0",
+    "@radix-ui/react-slot": "1.4.0",
+    "@radix-ui/react-switch": "1.3.8",
+    "@radix-ui/react-tabs": "1.1.22",
+    "@radix-ui/react-toast": "1.2.24",
+    "@radix-ui/react-toggle": "1.1.19",
+    "@radix-ui/react-toggle-group": "1.1.20",
+    "@radix-ui/react-tooltip": "1.3.0",
+    "@tanstack/react-virtual": "3.14.13",
+    "autoprefixer": "10.6.1",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "cmdk": "1.1.1",
+    "date-fns": "4.4.0",
+    "dotenv": "18.0.6",
+    "drizzle-orm": "0.45.3",
+    "embla-carousel-react": "8.6.0",
+    "input-otp": "1.5.0",
+    "lucide-react": "1.53.0",
+    "minisearch": "7.2.0",
+    "motion": "14.0.0",
+    "next": "16.4.0",
+    "next-themes": "0.4.6",
+    "pg": "8.23.1",
+    "radix-ui": "1.7.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-hook-form": "7.89.0",
+    "react-resizable-panels": "4.14.3",
+    "recharts": "3.10.1",
+    "sonner": "2.0.8",
+    "tailwind-merge": "3.7.0",
+    "tailwindcss-animate": "1.0.7",
+    "vaul": "1.1.2",
+    "zod": "4.6.5",
+    "@opennextjs/cloudflare": "1.20.9",
+    "@tailwindcss/postcss": "4.3.3",
+    "@types/node": "24.19.1",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "drizzle-kit": "0.31.11",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.4.0",
+    "playwright": "1.64.0",
+    "postcss": "8.5.29",
+    "tailwindcss": "4.3.3",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "wrangler": "4.149.0"
+  },
+  "updatedCount": 38,
+  "updated": [
+    {
+      "name": "@clerk/react",
+      "before": "6.17.5",
+      "after": "6.17.7"
+    },
+    {
+      "name": "@radix-ui/react-accordion",
+      "before": "1.2.20",
+      "after": "1.2.21"
+    },
+    {
+      "name": "@radix-ui/react-alert-dialog",
+      "before": "1.1.23",
+      "after": "1.1.24"
+    },
+    {
+      "name": "@radix-ui/react-aspect-ratio",
+      "before": "1.1.15",
+      "after": "1.1.16"
+    },
+    {
+      "name": "@radix-ui/react-avatar",
+      "before": "1.2.6",
+      "after": "1.2.7"
+    },
+    {
+      "name": "@radix-ui/react-checkbox",
+      "before": "1.3.11",
+      "after": "1.3.12"
+    },
+    {
+      "name": "@radix-ui/react-collapsible",
+      "before": "1.1.20",
+      "after": "1.1.21"
+    },
+    {
+      "name": "@radix-ui/react-context-menu",
+      "before": "2.3.7",
+      "after": "2.3.8"
+    },
+    {
+      "name": "@radix-ui/react-dialog",
+      "before": "1.1.23",
+      "after": "1.2.0"
+    },
+    {
+      "name": "@radix-ui/react-dropdown-menu",
+      "before": "2.1.24",
+      "after": "2.1.25"
+    },
+    {
+      "name": "@radix-ui/react-hover-card",
+      "before": "1.1.23",
+      "after": "1.1.24"
+    },
+    {
+      "name": "@radix-ui/react-label",
+      "before": "2.1.15",
+      "after": "2.1.16"
+    },
+    {
+      "name": "@radix-ui/react-menubar",
+      "before": "1.1.24",
+      "after": "1.1.25"
+    },
+    {
+      "name": "@radix-ui/react-navigation-menu",
+      "before": "1.2.22",
+      "after": "1.3.0"
+    },
+    {
+      "name": "@radix-ui/react-popover",
+      "before": "1.1.23",
+      "after": "1.2.0"
+    },
+    {
+      "name": "@radix-ui/react-progress",
+      "before": "1.1.16",
+      "after": "1.1.17"
+    },
+    {
+      "name": "@radix-ui/react-radio-group",
+      "before": "1.4.7",
+      "after": "1.4.8"
+    },
+    {
+      "name": "@radix-ui/react-scroll-area",
+      "before": "1.2.18",
+      "after": "1.3.0"
+    },
+    {
+      "name": "@radix-ui/react-select",
+      "before": "2.3.7",
+      "after": "2.3.8"
+    },
+    {
+      "name": "@radix-ui/react-separator",
+      "before": "1.1.15",
+      "after": "1.1.16"
+    },
+    {
+      "name": "@radix-ui/react-slider",
+      "before": "1.4.7",
+      "after": "1.5.0"
+    },
+    {
+      "name": "@radix-ui/react-slot",
+      "before": "1.3.3",
+      "after": "1.4.0"
+    },
+    {
+      "name": "@radix-ui/react-switch",
+      "before": "1.3.7",
+      "after": "1.3.8"
+    },
+    {
+      "name": "@radix-ui/react-tabs",
+      "before": "1.1.21",
+      "after": "1.1.22"
+    },
+    {
+      "name": "@radix-ui/react-toast",
+      "before": "1.2.23",
+      "after": "1.2.24"
+    },
+    {
+      "name": "@radix-ui/react-toggle",
+      "before": "1.1.18",
+      "after": "1.1.19"
+    },
+    {
+      "name": "@radix-ui/react-toggle-group",
+      "before": "1.1.19",
+      "after": "1.1.20"
+    },
+    {
+      "name": "@radix-ui/react-tooltip",
+      "before": "1.2.16",
+      "after": "1.3.0"
+    },
+    {
+      "name": "dotenv",
+      "before": "18.0.5",
+      "after": "18.0.6"
+    },
+    {
+      "name": "lucide-react",
+      "before": "1.52.0",
+      "after": "1.53.0"
+    },
+    {
+      "name": "next",
+      "before": "16.3.8",
+      "after": "16.4.0"
+    },
+    {
+      "name": "radix-ui",
+      "before": "1.6.7",
+      "after": "1.7.0"
+    },
+    {
+      "name": "react-resizable-panels",
+      "before": "4.14.2",
+      "after": "4.14.3"
+    },
+    {
+      "name": "@opennextjs/cloudflare",
+      "before": "1.20.8",
+      "after": "1.20.9"
+    },
+    {
+      "name": "eslint-config-next",
+      "before": "16.3.8",
+      "after": "16.4.0"
+    },
+    {
+      "name": "playwright",
+      "before": "1.63.0",
+      "after": "1.64.0"
+    },
+    {
+      "name": "postcss",
+      "before": "8.5.28",
+      "after": "8.5.29"
+    },
+    {
+      "name": "wrangler",
+      "before": "4.147.0",
+      "after": "4.149.0"
+    }
+  ],
+  "intentionalHolds": [
+    "typescript@6.0.3",
+    "eslint@9.39.5",
+    "@types/node@24.19.1"
+  ],
+  "cacheImprovement": {
+    "officialClaimPercent": [
+      20,
+      25
+    ],
+    "source": "https://nextjs.org/blog/next-16-4#smaller-disk-cache-size",
+    "projectBenchmarkPerformed": false,
+    "experimentalTurbopackGcEnabled": false
+  },
+  "localDisk": {
+    "units": "du -sh rounded display",
+    "nodeModulesBefore": "1.8G",
+    "nodeModulesAfter": "1.1G",
+    "nextBefore": "908M",
+    "nextAfter": "405M",
+    "removedLegacyWebpackCache": "503M",
+    "prunedProjectPackages": true,
+    "sharedPnpmStorePruned": false
+  },
+  "cleanFrozenInstall": {
+    "exitCode": 0,
+    "offline": true,
+    "initiallyEmptyNodeModules": true,
+    "lockfileSha256": "5d319184acb2b4cbcef3eaf121d64b230683eddccee49f05248476ae068bbbc0",
+    "identicalToIsolatedLockfile": true,
+    "patchApplied": true
+  },
+  "baseline": {
+    "typecheckExitCode": 0,
+    "unit": {
+      "passed": 30,
+      "failed": 0,
+      "skipped": 2
+    },
+    "lint": {
+      "errors": 0,
+      "warnings": 86
+    }
+  },
+  "checks": {
+    "typecheckExitCode": 0,
+    "unitAndFixtureDatabase": {
+      "passed": 37,
+      "failed": 0,
+      "skipped": 0,
+      "exitCode": 0
+    },
+    "browser": {
+      "startTime": "2026-10-09T06:48:42.117Z",
+      "duration": 103798.763,
+      "expected": 37,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0,
+      "exitCode": 0,
+      "engine": "Chromium",
+      "browserVersion": "156.0.8078.4",
+      "revision": "1248"
+    },
+    "lint": {
+      "errors": 0,
+      "warnings": 86
+    },
+    "cloudflareBuildExitCode": 0,
+    "realPreviewManifestInlining": {
+      "manifestExists": true,
+      "manifestFields": [
+        "previewModeId",
+        "previewModeSigningKey",
+        "previewModeEncryptionKey"
+      ],
+      "realValuesInlined": true,
+      "handlerHasPreviewPropsPath": true
+    },
+    "workerRuntime": {
+      "checkedAt": "2026-10-09T06:54:58.601Z",
+      "source": "/private/tmp/is-next164-verify",
+      "base": "http://127.0.0.1:5038",
+      "stage": "after-exact-version-opennext-patch",
+      "totalChecks": 17,
+      "passedChecks": 17,
+      "failedChecks": 0,
+      "generatedDataFiles": [
+        "data/posts/v1/manifest.json",
+        "data/posts/v1/upgrade-fixture-001.json"
+      ],
+      "checks": [
+        {
+          "path": "/",
+          "kind": "http",
+          "status": 200,
+          "expectedStatus": 200,
+          "contentType": "text/html; charset=utf-8",
+          "cacheControl": "s-maxage=31536000",
+          "location": null,
+          "bytes": 47155,
+          "assertions": {
+            "htmlContentType": true
+          },
+          "pass": true
+        },
+        {
+          "path": "/news/",
+          "kind": "http",
+          "status": 200,
+          "expectedStatus": 200,
+          "contentType": "text/html; charset=utf-8",
+          "cacheControl": "s-maxage=31536000",
+          "location": null,
+          "bytes": 33233,
+          "assertions": {
+            "htmlContentType": true,
+            "containsTitle": true,
+            "containsPostId": true
+          },
+          "pass": true
+        },
+        {
+          "path": "/search/",
+          "kind": "http",
+          "status": 200,
+          "expectedStatus": 200,
+          "contentType": "text/html; charset=utf-8",
+          "cacheControl": "s-maxage=31536000",
+          "location": null,
+          "bytes": 27980,
+          "assertions": {
+            "htmlContentType": true
+          },
+          "pass": true
+        },
+        {
+          "path": "/posts/upgrade-fixture-001/",
+          "kind": "http",
+          "status": 200,
+          "expectedStatus": 200,
+          "contentType": "text/html; charset=utf-8",
+          "cacheControl": "s-maxage=31536000",
+          "location": null,
+          "bytes": 33153,
+          "assertions": {
+            "htmlContentType": true,
+            "containsTitle": true,
+            "containsPostId": true,
+            "containsBody": true,
+            "containsComment": true
+          },
+          "pass": true
+        },
+        {
+          "path": "/keywords/next16-fixture/",
+          "kind": "http",
+          "status": 200,
+          "expectedStatus": 200,
+          "contentType": "text/html; charset=utf-8",
+          "cacheControl": "s-maxage=31536000",
+          "location": null,
+          "bytes": 33994,
+          "assertions": {
+            "htmlContentType": true,
+            "containsTitle": true,
+            "containsPostId": true
+          },
+          "pass": true
+        },
+        {
+          "path": "/data/posts/v1/upgrade-fixture-001.json",
+          "kind": "http",
+          "status": 200,
+          "expectedStatus": 200,
+          "contentType": "application/json",
+          "cacheControl": "public, max-age=0, must-revalidate",
+          "location": null,
+          "bytes": 1127,
+          "assertions": {
+            "validJson": true,
+            "jsonContentType": true,
+            "exactGeneratedBytes": true,
+            "freshnessPolicy": true,
+            "expectedPostId": true,
+            "expectedTitle": true,
+            "expectedBody": true,
+            "expectedComment": true,
+            "arrayFields": true,
+            "expectedKeyword": true
+          },
+          "pass": true
+        },
+        {
+          "path": "/data/posts/v1/manifest.json",
+          "kind": "http",
+          "status": 200,
+          "expectedStatus": 200,
+          "contentType": "application/json",
+          "cacheControl": "public, max-age=0, must-revalidate",
+          "location": null,
+          "bytes": 249,
+          "assertions": {
+            "validJson": true,
+            "jsonContentType": true,
+            "exactGeneratedBytes": true,
+            "freshnessPolicy": true,
+            "containsExpectedId": true,
+            "oneGeneratedPost": true
+          },
+          "pass": true
+        },
+        {
+          "path": "/test-feed/",
+          "kind": "http",
+          "status": 404,
+          "expectedStatus": 404,
+          "contentType": "text/html; charset=utf-8",
+          "cacheControl": "private, no-cache, no-store, max-age=0, must-revalidate",
+          "location": null,
+          "bytes": 10430,
+          "pass": true
+        },
+        {
+          "path": "/api/test-feed/normal/manifest.json",
+          "kind": "http",
+          "status": 404,
+          "expectedStatus": 404,
+          "contentType": null,
+          "cacheControl": "private, no-cache, no-store, max-age=0, must-revalidate",
+          "location": null,
+          "bytes": 0,
+          "pass": true
+        },
+        {
+          "path": "/posts/unknown-next164-fixture/",
+          "kind": "http",
+          "status": 404,
+          "expectedStatus": 404,
+          "contentType": "text/html; charset=utf-8",
+          "cacheControl": "private, no-cache, no-store, max-age=0, must-revalidate",
+          "location": null,
+          "bytes": 11964,
+          "pass": true
+        },
+        {
+          "path": "/keywords/unknown-next164-fixture/",
+          "kind": "http",
+          "status": 404,
+          "expectedStatus": 404,
+          "contentType": "text/html; charset=utf-8",
+          "cacheControl": "private, no-cache, no-store, max-age=0, must-revalidate",
+          "location": null,
+          "bytes": 11964,
+          "pass": true
+        },
+        {
+          "path": "/news",
+          "kind": "http",
+          "status": 308,
+          "expectedStatus": 308,
+          "contentType": null,
+          "cacheControl": null,
+          "location": "/news/",
+          "bytes": 0,
+          "assertions": {
+            "trailingSlashLocation": true
+          },
+          "pass": true
+        },
+        {
+          "path": "/_next/static/chunks/0buxzibson61v.js",
+          "kind": "http",
+          "status": 200,
+          "expectedStatus": 200,
+          "contentType": "text/javascript; charset=utf-8",
+          "cacheControl": "public,max-age=31536000,immutable",
+          "location": null,
+          "bytes": 21535,
+          "assertions": {
+            "immutableAsset": true,
+            "nonemptyAsset": true
+          },
+          "pass": true
+        },
+        {
+          "path": "/news/?_rsc",
+          "kind": "rsc",
+          "status": 200,
+          "expectedStatus": 200,
+          "contentType": "text/x-component",
+          "cacheControl": "s-maxage=31536000",
+          "location": null,
+          "bytes": 13620,
+          "assertions": {
+            "rscContentType": true,
+            "containsTitle": true
+          },
+          "pass": true
+        },
+        {
+          "path": "/posts/upgrade-fixture-001/?_rsc",
+          "kind": "rsc",
+          "status": 200,
+          "expectedStatus": 200,
+          "contentType": "text/x-component",
+          "cacheControl": "s-maxage=31536000",
+          "location": null,
+          "bytes": 12383,
+          "assertions": {
+            "rscContentType": true,
+            "containsTitle": true,
+            "containsBody": true,
+            "containsComment": true
+          },
+          "pass": true
+        },
+        {
+          "path": "/keywords/next16-fixture/?_rsc",
+          "kind": "rsc",
+          "status": 200,
+          "expectedStatus": 200,
+          "contentType": "text/x-component",
+          "cacheControl": "s-maxage=31536000",
+          "location": null,
+          "bytes": 14027,
+          "assertions": {
+            "rscContentType": true,
+            "containsTitle": true
+          },
+          "pass": true
+        },
+        {
+          "path": "/posts/upgrade-fixture-001/?_rsc=invalid-local-hash",
+          "kind": "rsc",
+          "status": 307,
+          "expectedStatus": 307,
+          "contentType": null,
+          "cacheControl": null,
+          "location": "/posts/upgrade-fixture-001/?_rsc",
+          "bytes": 0,
+          "assertions": {
+            "normalizedRscLocation": true
+          },
+          "pass": true
+        }
+      ],
+      "limitations": [
+        "Local Worker runtime only; no remote deployment, operational R2, authentication interaction, or browser visual validation.",
+        "Only synthetic posts JSON and its manifest were generated. Category and keyword HTML were checked, but category and keyword continuation JSON were not generated or claimed.",
+        "Read-only HTTP requests; no business DB or environment access from this smoke."
+      ]
+    }
+  },
+  "audit": {
+    "production": {
+      "vulnerabilities": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0
+      },
+      "dependencies": 188,
+      "devDependencies": 0,
+      "optionalDependencies": 86,
+      "totalDependencies": 274
+    },
+    "all": {
+      "vulnerabilities": {
+        "info": 0,
+        "low": 0,
+        "moderate": 1,
+        "high": 1,
+        "critical": 0
+      },
+      "dependencies": 224,
+      "devDependencies": 722,
+      "optionalDependencies": 214,
+      "totalDependencies": 996
+    },
+    "remainingAdvisories": [
+      {
+        "package": "esbuild",
+        "severity": "moderate",
+        "url": "https://github.com/advisories/GHSA-67mh-4wv8-2f99",
+        "paths": [
+          ".>drizzle-kit>@esbuild-kit/esm-loader>@esbuild-kit/core-utils>esbuild"
+        ]
+      },
+      {
+        "package": "braces",
+        "severity": "high",
+        "url": "https://github.com/advisories/GHSA-vfj7-8cjw-p6xm",
+        "paths": [
+          ".>eslint-config-next>@next/eslint-plugin-next>fast-glob>micromatch>braces"
+        ]
+      }
+    ]
+  },
+  "opennextPatch": {
+    "package": "@opennextjs/cloudflare@1.20.9",
+    "file": "patches/@opennextjs__cloudflare@1.20.9.patch",
+    "upstream": "https://github.com/opennextjs/opennextjs-cloudflare/pull/1356",
+    "upstreamStatusAtVerification": "open, not released",
+    "change": "Include preview-props.json in the manifest glob and inline actual draft-mode values",
+    "runtimeBeforePatch": {
+      "checkedAt": "2026-10-09T06:50:07.029Z",
+      "source": "/private/tmp/is-next164-verify",
+      "base": "http://127.0.0.1:5038",
+      "stage": "initial-failure-before-adapter-fix",
+      "totalChecks": 5,
+      "passedChecks": 0,
+      "failedChecks": 5,
+      "checks": [
+        {
+          "path": "/",
+          "status": 500,
+          "expectedStatus": 200,
+          "contentType": "text/html;charset=utf-8",
+          "textLength": 929763,
+          "pass": false
+        },
+        {
+          "path": "/news/",
+          "status": 500,
+          "expectedStatus": 200,
+          "contentType": "text/html;charset=utf-8",
+          "textLength": 929768,
+          "pass": false
+        },
+        {
+          "path": "/search/",
+          "status": 500,
+          "expectedStatus": 200,
+          "contentType": "text/html;charset=utf-8",
+          "textLength": 929770,
+          "pass": false
+        },
+        {
+          "path": "/posts/upgrade-fixture-001/",
+          "status": 500,
+          "expectedStatus": 200,
+          "contentType": "text/html;charset=utf-8",
+          "textLength": 929789,
+          "pass": false
+        },
+        {
+          "path": "/keywords/next16-fixture/",
+          "status": 500,
+          "expectedStatus": 200,
+          "contentType": "text/html;charset=utf-8",
+          "textLength": 929787,
+          "pass": false
+        }
+      ],
+      "error": "Unexpected loadManifest(/.next/server/preview-props.json) call!",
+      "limits": [
+        "Remaining JSON and expected-404 checks were not run after the initial runtime failure.",
+        "Source public/data inventory has only posts/v1/upgrade-fixture-001.json and posts/v1/manifest.json; no category or keyword JSON was generated.",
+        "Local Worker runtime only; no remote deployment or operational R2 validation."
+      ]
+    }
+  },
+  "fixtureCleanup": {
+    "checkedAt": "2026-10-09T06:55:56.381Z",
+    "database": "127.0.0.1:55442/iss_web_fixture",
+    "role": "fixture",
+    "dataDirectory": "/private/tmp/next16-fixture-pg-slrw_q5b",
+    "guardedCleanupSql": "/Users/craigchoi/silla/is/doc/validation/next16-isolation-cleanup-2026-10-05.sql",
+    "cleanupExitCode": 0,
+    "counts": {
+      "posts": 0,
+      "post_rotation": 0,
+      "cluster_rotation": 0,
+      "fixture_sites": 0,
+      "fixture_keywords": 0,
+      "builder_schemas": 0
+    },
+    "stopExitCode": 0,
+    "statusExitCode": 3,
+    "stopped": true,
+    "dataDirectoryPreserved": true,
+    "businessDatabaseAccessed": false
+  },
+  "limitations": [
+    "Local synthetic fixture, no production deployment or remote R2 validation",
+    "No real authentication interaction or physical device/WebKit validation",
+    "Only posts JSON and posts manifest generated; no category/keyword continuation JSON validation",
+    "Primary development server was not restarted"
+  ],
+  "setupCorrection": "Initial unit fixture run conflicted with the representative build seed. Cleaned the seed, passed all37 tests on the empty fixture, then seeded only for the build. Test expectations unchanged.",
+  "securityNotice": {
+    "source": "https://nextjs.org/blog/upcoming-nextjs-security-update-october-2026",
+    "scheduledDate": "2026-10-14",
+    "fixedVersionsNotYetAnnounced": true
+  },
+  "validationEnvironmentCleanup": {
+    "checkedAt": "2026-10-09T06:59:53.069Z",
+    "noListenersOnOwnedPorts": true,
+    "temporarySourceAndRuntimeRemoved": true,
+    "previousFixtureDataDirectoryPreserved": true
+  }
+}

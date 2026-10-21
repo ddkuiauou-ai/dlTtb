@@ -6,3 +6,7 @@ allowBuilds:
   workerd: true
 minimumReleaseAgeExclude:
   - lucide-react@1.52.0
+  - miniflare@5.20261006.1-alpha
+  - wrangler@4.149.0
+patchedDependencies:
+  '@opennextjs/cloudflare@1.20.9': patches/@opennextjs__cloudflare@1.20.9.patch
