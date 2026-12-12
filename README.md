@@ -1,6 +1,7 @@
 # Isshoo 프로젝트 이해와 문서 안내
 
-기준일: **2026-10-04, Asia/Seoul**. 이 문서는 사용자의 사업 설명과 현재 작업 트리의 문서·소스 조사 결과를 정리한 인수인계 시작점이다.
+에이전트는 [AGENTS.md](AGENTS.md)에서 작업별 규칙과 [교훈](doc/learnings.md)을 찾는다.
+제품 방향은 2026-10-04 조사, 웹과 데이터 처리의 책임 구분은 2026-12-12 소스 확인 기준이다.
 
 ## 1. 프로젝트의 사업 방향
 
@@ -9,7 +10,7 @@
 | 구분 | 역할과 목표 | 현재 상태 |
 |---|---|---|
 | 대중용 Isshoo | 여러 커뮤니티의 재미있는 글과 이슈를 모아 보여주고 사용자 확보 | 피드·검색·키워드·상세 리더 등의 코드 구현 |
-| 공통 수집·분석 기술 | 본문·댓글·미디어 수집, 정규화, AI 분석, 유사 글 그룹화, 변화 추적 | 별도 `dag` 저장소에 파이프라인 구현 |
+| 공통 수집·분석 기술 | 본문·댓글·미디어 수집, 정규화, AI 분석, 유사 글 그룹화, 변화 추적 | 별도 `tem` 저장소의 IS Temporal 패키지가 담당 |
 | 기업·소상공인용 서비스 | 기업·상품에 대한 평판과 관심 키워드 감지, 새로운 글·댓글 확인, 빠른 대응 지원 | 사업 방향이며 제품 기능은 아직 확인되지 않음 |
 | 수익화 | 대중용 사이트의 Google AdSense 등 광고, 니즈가 있는 기업 사용자의 유료 전환 또는 별도 유료 서비스 | 사용자 구상이며 광고·결제·구독 구현은 조사 범위에서 확인되지 않음 |
 
@@ -19,15 +20,12 @@
 
 | 문서 | 담고 있는 내용 |
 |---|---|
-| [웹 구현 현황](doc/WEB_IMPLEMENTATION.md) | 페이지·로그인 동선·검색·읽음 기록·JSON 제공·구현 제한 |
-| [데이터 파이프라인](doc/DATA_PIPELINE.md) | 크롤러·Dagster·정규화·LLM/VLM·클러스터링·재수집 점검 항목 |
-| [문서 싱크 차이](doc/DOCUMENTATION_DRIFT.md) | 기존 문서와 코드가 다른 부분, 운영 확인 사항, 이후 현행화 순서 |
-| [업그레이드 인수인계](doc/UPGRADE_HANDOFF.md) | 현재 의존성 버전, 업그레이드 순서 제안, 회귀 검증, 별도 채팅용 요청문 |
+| [UI](doc/agent-rules/ui.md)와 [서버](doc/agent-rules/server.md) | 페이지·로그인·읽음·복원과 정적 응답 |
+| [데이터 규칙](doc/agent-rules/data.md)과 [홈 JSON 계약](doc/HOME_FEED_JSON_CONTRACT.md) | Temporal 생산자, 웹 조회, 첫 목록과 후속 파일 |
+| [검증 규칙](doc/agent-rules/verification.md)과 [배포 가이드](DEPLOYMENT.md) | 격리 시험, Workers 빌드, R2와 수동 배포 |
 | [Next.js 16.4 업데이트 결과](doc/NEXT16_4_UPGRADE_RESULT_2026-10-09.md) | 2026-10-09 의존성·디스크 캐시 개선, OpenNext 호환성 패치, 검증 결과 |
 
-프로젝트 파악은 이 README부터, 라이브러리 업데이트 작업은 [업그레이드 인수인계](doc/UPGRADE_HANDOFF.md)부터 시작하면 된다.
-
-## 3. 조사 범위와 사실의 구분
+## 3. 2026-10-04 조사 범위와 사실의 구분
 
 - **사용자 설명:** 위 사업 방향과 수익화 구상.
 - **코드 확인:** 현재 파일에 실제로 존재하는 구현과 설정.
@@ -44,29 +42,27 @@
 | 위치 | 책임 | 주요 진입점 |
 |---|---|---|
 | 이 저장소 `is` | Next.js 웹, PostgreSQL 조회, JSON·검색 인덱스 생성, 웹 배포 | [package.json](package.json), [lib/queries.ts](lib/queries.ts), [빌드 워크플로](.github/workflows/build-contents.yml) |
-| 인접 저장소 `../dag` | 여러 도메인을 함께 운영하는 Dagster 프로젝트. IS 수집·분석 포함 | [definitions.py](../dag/dag/definitions.py), [IS 수집 실행기](../dag/dag/is_node.py), [기존 IS 문서](../dag/docs/is.md) |
+| 별도 저장소 `../../tem` | IS 수집·관측·분석·집계와 업무 운영 화면 | 해당 저장소의 `src/is_temporal/AGENTS.md`, `docs/is-implementation.md` |
 
 아래 흐름은 현재 코드의 책임 구분이며, 운영 시스템이 실제 정상 가동 중이라는 의미는 아니다.
 
 ```mermaid
 flowchart TD
-  Sources[커뮤니티 게시판] --> Crawlers[Crawlee 크롤러]
-  Crawlers --> Files[output_data JSON]
-  Files --> Sensor[Dagster 파일 센서]
-  Sensor --> Store[PostgreSQL 정규화와 변경·반응 기록]
-  Store --> AI[이미지 VLM와 텍스트 LLM 분석]
-  Store --> Trends[반응 트렌드와 유사 글 그룹]
-  AI --> Web[Isshoo 조회·JSON 생성·웹 제공]
-  Trends --> Web
-  AI -. 향후 활용 .-> Business[기업·소상공인 감시와 대응 서비스]
-  Store -. 향후 활용 .-> Business
+  Sources[커뮤니티 게시판] --> Temporal[tem IS 수집·관측·분석·집계]
+  Temporal --> Store[PostgreSQL 원문·분석 결과·집계 뷰]
+  Store --> Web[Isshoo 서버 조회·정적 페이지와 JSON 생성]
+  Web --> Assets[Workers 사이트와 목록 자산]
+  Web --> Detail[R2 상세 JSON]
+  Store -. 향후 활용 .-> Business[기업·소상공인 감시와 대응 서비스]
 ```
 
-웹의 [Drizzle 스키마](lib/schema.ts)와 `dag`의 SQL 처리는 같은 도메인 테이블에 의존한다. 웹 의존성 업데이트와 DB 구조 변경은 구분해 진행하고, 스키마 변경 시 양쪽 소비자·작성자를 함께 검토한다.
+웹의 [Drizzle 스키마](lib/schema.ts)와 Temporal 생산자의 SQL은 같은 도메인 테이블에 의존한다.
+스키마 변경 시 [데이터 규칙](doc/agent-rules/data.md)에 따라 양쪽 계약을 대조한다.
+인접 `../dag`는 이전 Dagster 구현을 조사할 때만 참조한다.
 
 ## 5. 이미 확보한 기술과 기업용 확장 과제
 
-현재 코드에는 원문 URL·본문·HTML·댓글 관계·수집 시각, 본문 변경 이력, 반응 스냅샷, 이미지 OCR·설명, LLM 분류·키워드, 유사 게시물 묶음이 있다. 이는 기업용 서비스에도 활용할 수 있는 기반이다.
+2026-10-04 조사에서 확인한 원문 URL·본문·HTML·댓글 관계·수집 시각, 본문 변경 이력, 반응 스냅샷, 이미지 OCR·설명, LLM 분류·키워드, 유사 게시물 묶음은 기업용 서비스에도 활용할 수 있는 기반이다.
 
 다만 다음 차이는 제품을 설계할 때 유지해야 한다.
 
@@ -78,9 +74,9 @@ flowchart TD
 | 인기 순위와 노출 회전 | 고객별 감지 우선순위, 중복 알림 제어, 알림 근거와 처리 상태 |
 | 게시글 중심 분석, 선택적인 댓글 입력 | 신규 댓글·수정·삭제를 계기로 한 분석 및 감지 이벤트 |
 
-현재 LLM의 주요 산출물은 카테고리와 키워드이며, 댓글 입력은 기본 설정상 비활성이다. 그룹화의 핵심은 SimHash/MinHash와 미디어 유사도이며, 의미 임베딩 기반 사건 그룹화가 아니다. 고객별 감시 대상, 평판 분석, 알림, 대응 작업함, 조직·권한, 결제는 이번 조사에서 구현을 확인하지 못했다.
+당시 LLM의 주요 산출물은 카테고리와 키워드였으며, 댓글 입력은 기본 설정상 비활성이었다. 그룹화에는 SimHash/MinHash와 미디어 유사도를 사용했다. 고객별 감시 대상, 평판 분석, 알림, 대응 작업함, 조직·권한, 결제는 당시 조사에서 구현을 확인하지 못했다.
 
-현재 [분석 우선순위 승격](../dag/dag/is_data_unsync.py)의 일부는 웹 노출 상태와 연결된다. 향후 기업용에서는 고객이 감시하는 대상의 중요도를 별도로 반영하고, 화면의 과노출 방지 규칙이 기업용 신호 누락으로 이어지지 않도록 설계한다.
+이전 Dagster 구현에서 분석 우선순위의 일부는 웹 노출 상태와 연결됐다. 향후 기업용에서는 고객이 감시하는 대상의 중요도를 별도로 반영하고, 화면의 과노출 방지 규칙이 기업용 신호 누락으로 이어지지 않도록 설계한다.
 
 ## 6. 향후 작업 방향 — 제안
 
@@ -97,6 +93,8 @@ flowchart TD
 
 ## 7. 기존 문서의 위치
 
-[GEMINI.md](GEMINI.md), [기존 로드맵](doc/IS_ROADMAP.md), [페이지 명세](doc/spec.md), [UI 문서](doc/ui.md), [서비스 문서](doc/service.md), 배포·DB 설정 문서는 설계 이력과 기존 가이드로 남긴다. 확인된 싱크 차이는 [문서 싱크 차이](doc/DOCUMENTATION_DRIFT.md)에 모았다.
+[웹 조사](doc/WEB_IMPLEMENTATION.md), [Dagster 조사](doc/DATA_PIPELINE.md), [문서 싱크 차이](doc/DOCUMENTATION_DRIFT.md),
+[업그레이드 인수인계](doc/UPGRADE_HANDOFF.md)는 2026-10-04의 기록이다.
+[기존 로드맵](doc/IS_ROADMAP.md), [페이지 명세](doc/spec.md), [UI 문서](doc/ui.md), [서비스 문서](doc/service.md)와 이전 DB 설정 문서는 설계 이력을 확인할 때만 본다.
 
 소스와 기존 가이드가 다르면 현재 코드와 실제 운영 검증을 우선한다. 업그레이드 후에는 변경된 구현과 검증 결과를 근거로 문서를 갱신하고, 이 기준일과 상태도 함께 업데이트한다.

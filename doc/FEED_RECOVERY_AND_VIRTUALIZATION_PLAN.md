@@ -7,7 +7,8 @@
 이후 사용자는 코드·격리 검증까지 진행하고 실제 수집 재개는 별도로 결정하도록 선택했다.
 실행 결과와 남은 운영 인수 범위는 [수정 검증 보고서](./FEED_RECOVERY_VERIFICATION_2026-10-05.md)에 기록한다.
 
-조사 근거: [데이터와 레이아웃 검토](/Users/craigchoi/tem/isshoo-feed-data-and-layout-review-2026-10-05.md), [가상화 영향 검토](/Users/craigchoi/tem/isshoo-virtualization-review-2026-10-05.md).
+당시 별도 `tem`의 조사 기록은 `isshoo-feed-data-and-layout-review-2026-10-05.md`와
+`isshoo-virtualization-review-2026-10-05.md`였다. 현행 지침은 [UI](agent-rules/ui.md)와 [데이터](agent-rules/data.md)를 따른다.
 
 ## 1. 목표와 현재 확인 수준
 
@@ -106,7 +107,8 @@ B와 C는 A 이후 병행할 수 있다. 가상화 시험은 Temporal 운영을 
 
 ## 5. C — Temporal 후처리 계약과 수정
 
-주요 위치: [analytics.py](/Users/craigchoi/tem/src/is_temporal/analytics.py), [schedule.py](/Users/craigchoi/tem/src/pipeline_temporal/schedule.py), 필요한 workflow/runtime 및 시험.
+당시 대상은 `tem`의 `src/is_temporal/analytics.py`와 구 `src/pipeline_temporal/schedule.py`였다.
+현재 IS 예약은 해당 저장소의 `src/is_temporal/schedule.py`와 `docs/is-operations.md`에서 확인한다.
 
 ### C1. 관측 간격과 랭킹 계산 조건을 맞춘다
 

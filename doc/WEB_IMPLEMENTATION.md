@@ -3,7 +3,8 @@
 확인 날짜: **2026-10-04 KST**.
 이 문서는 웹 저장소의 소스를 읽어 확인한 구현 상태를 후속 채팅과 개발 작업에 전달하기 위한 기록이다.
 
-전체 방향은 [README](../README.md), 수집·분석 구조는 [데이터 파이프라인](DATA_PIPELINE.md), 다음 업데이트 작업은 [업그레이드 인수인계](UPGRADE_HANDOFF.md)를 참고한다.
+> 아래 Next.js 15·Pages·Dagster 설명은 조사 당시의 기록이다. 현재 [서버 규칙](agent-rules/server.md),
+> [데이터 계약](agent-rules/data.md)과 [배포 가이드](../DEPLOYMENT.md)를 먼저 확인한다.
 
 ## 1. 조사 범위와 해석
 
@@ -40,9 +41,8 @@
 
 카테고리·키워드·상세 페이지에는 `dynamic = 'force-static'`, `dynamicParams = false`, `revalidate = false`가 선언되어 있다.
 근거: [카테고리 페이지](../app/[category]/page.tsx), [키워드 페이지](../app/keywords/[keyword]/page.tsx), [상세 페이지](../app/(feed)/posts/[id]/page.tsx)의 페이지 설정.
-`GEMINI.md`의 정적 export 설명과 달리 현재 `next.config.mjs`에서 `output: 'export'`는 주석 처리되어 있다.
-실제 저장소의 CI는 `next-on-pages` 어댑터를 사용하므로 단순 `out/` export 구조로 설명하면 현재 소스와 맞지 않는다.
-근거: [설정](../next.config.mjs)의 `nextConfig`, [프로젝트 문맥](../GEMINI.md), [워크플로](../.github/workflows/build-contents.yml)의 `Build Next.js with Cloudflare Pages adapter`.
+조사 당시 `GEMINI.md`에 적힌 정적 export 설명은 당시 `next-on-pages` 기반 CI와도 맞지 않았다.
+현재의 [설정](../next.config.mjs)과 [워크플로](../.github/workflows/build-contents.yml)는 Workers용 OpenNext 빌드를 사용한다.
 
 ## 3. 페이지와 실제 사용자 동선
 
