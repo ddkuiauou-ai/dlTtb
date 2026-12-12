@@ -1,6 +1,7 @@
 # Feed browser regression
 
-`pnpm test:browser:install` installs the Chromium revision used by the pinned test dependency. Start the development server with `pnpm dev`, then run `pnpm test:browser`. The configuration also starts the development server when no local instance exists.
+Run `bun run test:browser` from the project root. If the pinned Chromium revision is missing, `bun run test:browser:install` installs it.
+The [Playwright configuration](../../playwright.config.ts) starts `pnpm dev` internally when needed and can reuse an existing local server outside CI. See the [verification rules](../../doc/agent-rules/verification.md) for isolation and coverage.
 
 `FEED_TEST_BASE_URL` overrides the browser URL. `PLAYWRIGHT_CHROMIUM_EXECUTABLE` optionally selects an already installed Chromium executable. An alternate executable is reported as that browser version, rather than the pinned Chromium revision.
 

@@ -1,0 +1,37 @@
+# Next.js 서버, 경로와 API
+
+`app/`의 서버 컴포넌트·경로·Route Handler, 인증 경계, 클라이언트의 JSON 요청이나 캐시를 바꿀 때 적용한다.
+먼저 [JSON 교훈](../learnings.md#json)을 읽고, 조회·생성도 바꾸면 [데이터 규칙](data.md)을 적용한다.
+
+## 요청과 렌더링
+
+- [Next 설정](../../next.config.mjs)과 [OpenNext 설정](../../open-next.config.ts)을 확인한다.
+  App Router의 서버 코드에서 DB를 조회하고 클라이언트에는 공개 가능한 데이터만 넘긴다.
+  요청 검증·권한 확인·렌더링·캐시는 웹의 책임이다. 백그라운드 수집·재시도를 요청 처리에 넣지 않는다.
+- [홈](../../app/(feed)/page.tsx)의 첫 목록은 서버 쿼리와 상단 샘플로 정한다.
+  개발 요청과 배포용 사전 생성을 구분한다. Workers는 빌드 때 만든 HTML/RSC를 읽기 전용 자산으로 제공한다.
+  `trailingSlash`, `cacheComponents: false`, `pg-cloudflare` 외부 패키지 설정을 보존한다.
+- [카테고리](../../app/[category]/page.tsx), [키워드](../../app/keywords/[keyword]/page.tsx),
+  [직접 상세](../../app/(feed)/posts/[id]/page.tsx)는 `generateStaticParams`, `dynamicParams = false`,
+  `revalidate = false`를 따른다. 미생성 경로는 404다. 상세 HTML은 현재 ID 목록 앞 100개에 한정된다.
+  이 제한을 모달 JSON에 적용하지 않는다. 런타임 DB 대체 조회, ISR·PPR·태그 캐시 도입은 별도 계약 변경이다.
+- Clerk의 로그인별 카드 표시는 화면 동작이다. 비공개 기능을 추가한다면 서버에서 권한을 확인한다.
+  [상세 본문](../../components/post-detail.tsx)의 수집 HTML·외부 URL은 신뢰하지 않는다.
+  출력 경로를 바꿀 때 정제 지점과 허용 태그·속성·URL을 확인하고 미검증 HTML 삽입을 늘리지 않는다.
+
+## 파일 응답과 예외
+
+- [모달](../../components/post-viewer-modal.tsx)은 같은 출처의 `/data/posts/v1/{id}.json`을 읽는다.
+  검색 인덱스는 `/data/search-index.json`이다. 두 경로와 목록 JSON은 정적 파일 계약이다.
+  해시 자산의 장기 캐시를 JSON이나 manifest에 복사하지 않는다.
+- 목록에서는 [홈 JSON 계약](../HOME_FEED_JSON_CONTRACT.md)을 따른다. 캐시는 base·페이지·세대별 원본 배열을 보존한다.
+  손상되거나 구형인 항목은 다시 요청한다. 정상 빈 배열은 유효하다. IndexedDB 거부 시에도 네트워크 조회를 유지한다.
+- [테스트 GET](../../app/api/test-feed/[scenario]/[file]/route.ts)은 개발 전용 예외다.
+  `params`를 await하고 시나리오와 파일명을 제한한다. 성공 응답은 `no-store`이며 지연·오류 응답은 의도된 시험 입력이다.
+  `/test-feed/`와 `/api/test-feed/*`는 운영 빌드에서 404를 유지하고 업무 DB를 사용하지 않는다.
+
+## 확인
+
+경로를 바꾸면 생성 대상과 대상 밖의 URL, 리디렉션, HTML과 RSC를 확인한다.
+JSON은 성공 시 본문과 Content-Type, 누락 시 404, 갱신 시 세대와 캐시 동작을 확인한다.
+HTML 오류 페이지가 200으로 반환된 경우는 실패다. 배포 경계는 [검증과 배포](verification.md)를 따른다.

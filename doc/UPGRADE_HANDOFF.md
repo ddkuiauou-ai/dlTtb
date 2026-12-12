@@ -1,14 +1,14 @@
 # 라이브러리 업데이트와 문서 현행화 인수인계
 
-기준일: **2026-10-04, Asia/Seoul**. 프로젝트 방향은 [README](../README.md), 세부 구현은 [웹 현황](WEB_IMPLEMENTATION.md)과 [데이터 파이프라인](DATA_PIPELINE.md), 기존 문서 차이는 [문서 싱크 차이](DOCUMENTATION_DRIFT.md)를 참고한다.
+> 2026-10-04의 업그레이드 전 조사 기록이다. 버전표는 당시 기준이며 업데이트는 이후 완료했다.
+> [후속 결과](NEXT16_4_UPGRADE_RESULT_2026-10-09.md), [현재 지침](../AGENTS.md)과 [검증 규칙](agent-rules/verification.md)을 먼저 읽는다.
 
-## 1. 이번 문서와 다음 작업의 경계
+## 1. 조사 범위
 
-사용자는 이 문서를 바탕으로 **별도 채팅에서 최신 라이브러리로 업데이트하고, 그 뒤 문서 싱크를 현행화**할 예정이다. 이번 작업은 조사 결과와 인수인계 문서 작성이며, 의존성·잠금 파일·앱 코드·DB·배포는 변경하지 않았다.
+조사 당시에는 의존성·잠금 파일·앱 코드·DB·배포를 변경하지 않았다.
+추가 업데이트를 요청받으면 현행 코드와 공식 문서·릴리스 노트·패키지 메타데이터를 확인해 목표 버전을 정한다.
 
-아래 버전은 현재 파일에서 확인한 기준점이다. 최신 버전, 보안 패치 여부, 지원 종료 여부, 업그레이드 호환성은 조회하지 않았다. 후속 작업 시 공식 문서·릴리스 노트·패키지 메타데이터를 확인해 목표 버전을 새로 정한다.
-
-## 2. 현재 환경·의존성 기준
+## 2. 조사 당시 환경·의존성
 
 [package.json](../package.json)의 선언 범위와 [pnpm-lock.yaml](../pnpm-lock.yaml)의 루트 importer 해석 버전을 구분했다. 잠금 파일 버전은 로컬 설치 상태나 운영 배포 버전을 확인한 값이 아니다. 피어 의존성 접미사는 표에서 생략했다.
 
@@ -55,23 +55,23 @@
 | 스타일 | Tailwind 3, PostCSS, 자체 CSS, shadcn/Radix 로컬 컴포넌트 | 스타일 설정과 UI 컴포넌트를 함께 검증 |
 | 인접 `dag` | Python `>=3.9,<3.13` 선언, 다수 Python 의존성의 manifest 버전 미고정 | 업데이트 범위에 포함할 경우 `requirements.lock.txt`와 실제 환경 별도 조사 |
 
-환경 정보의 근거는 [CI](../.github/workflows/build-contents.yml), [Next 설정](../next.config.mjs), [ESLint 설정](../.eslintrc.json), [Python manifest](../../dag/pyproject.toml)다. 이 표는 최신 환경을 추천한 결과가 아니다.
+환경 정보의 근거는 [CI](../.github/workflows/build-contents.yml), [Next 설정](../next.config.mjs), 당시 `.eslintrc.json`과 [현재 ESLint 설정](../eslint.config.mjs), [Python manifest](../../dag/pyproject.toml)다. 이 표는 최신 환경을 추천한 결과가 아니다.
 
 ## 3. 업데이트 전에 확인할 사항
 
 ### 3.1 범위와 기존 상태
 
 1. 현재 Git status, 브랜치, HEAD, manifest·잠금 파일, 런타임을 다시 확인한다.
-2. 기존 사용자 변경을 보존하고 새 변경과 섞어서 되돌리지 않는다. 조사 시작 시 `components/server-time.client.tsx`, `components/sidebar.tsx`, `lib/schema.ts`에 기존 변경이 있었다.
-3. 우선 업데이트 대상은 `is`로 두고, `dag`의 Python/Crawlee·공통 DB·호스팅 방식 변경을 포함하는지는 작업 범위로 명시한다.
+2. 기존 사용자 변경을 보존하고 새 변경과 섞어서 되돌리지 않는다.
+3. 웹 의존성 업데이트의 범위를 확인한다. Temporal·업무 DB·호스팅에 영향이 있으면 [서비스 경계](agent-rules/data.md)에 따라 구분한다.
 4. 업데이트 전 검사 결과를 남겨 기존 실패와 업데이트로 발생한 실패를 구분한다. 이번 조사에서는 테스트·타입 검사·빌드를 실행하지 않았다.
 
 ### 3.2 데이터와 외부 서비스 연결
 
 - 웹과 데이터 생성 스크립트는 [lib/db.ts](../lib/db.ts)의 `POSTGRES_*` 설정을 사용한다. `.env` 내용이나 설정 가이드의 인증정보를 출력·복사하지 않는다.
-- 홈 조회의 `getMainPagePosts` / `getClusterTopPosts`는 [lib/queries.ts](../lib/queries.ts)의 `recordClusterRotation` / `recordPostRotation`을 통해 DB의 노출 상태를 갱신한다. **페이지 조회·빌드 검증에도 DB 쓰기가 발생할 수 있다.** [build-main-json.ts](../scripts/build-main-json.ts)의 `computePage1Ids`도 이 함수를 호출한다.
+- 홈 조회의 `getMainPagePosts` / `getClusterTopPosts`는 [lib/queries.ts](../lib/queries.ts)의 `recordClusterRotation` / `recordPostRotation`을 통해 DB의 노출 상태를 갱신한다. **페이지 조회·빌드 검증에도 DB 쓰기가 발생할 수 있다.** 현재 [홈 JSON 생성기](../scripts/build-main-json.ts)는 이 노출 기록을 호출하지 않는다.
 - 빌드 검증에는 쓰기 영향을 파악한 검증용 DB 또는 적절한 fixture를 사용한다. 읽기 전용 DB로 바꾸는 것만으로 현재 빌드가 성공한다고 가정하지 않는다.
-- Drizzle 의존성 업데이트만으로 공통 DB를 자동 변경하지 않는다. [lib/schema.ts](../lib/schema.ts), `dag`의 SQL, MV 수동 인덱스와 실제 DB를 비교한 뒤 필요한 migration을 설계한다.
+- Drizzle 의존성 업데이트만으로 공통 DB를 자동 변경하지 않는다. [lib/schema.ts](../lib/schema.ts), 생산자 SQL, MV 수동 인덱스와 실제 DB를 비교한 뒤 필요한 migration을 설계한다.
 - R2 상세 JSON과 같은 도메인의 `/data/posts/v1/` 경로를 연결하는 설정은 저장소만으로 확정되지 않는다. 실제 공개 URL·프록시·캐시 설정을 확인한다.
 
 ## 4. 업데이트 진행 순서 — 제안
@@ -92,28 +92,9 @@
 
 ## 5. 검증 명령과 검증 범위
 
-아래는 현재 `package.json` 기준의 후보이며 이번에 실행한 결과가 아니다. 목표 버전에서 CLI가 달라졌다면 새 명령으로 교체한다.
-
-```bash
-pnpm install --frozen-lockfile
-pnpm test
-pnpm exec tsc --noEmit
-pnpm lint
-```
-
-`pnpm test` 설정은 `tsx --test`다. [현재 확인한 웹 테스트](../lib/__tests__/ranked-query.test.ts)는 랭킹 SQL의 소스 문자열을 검사하며, 실제 DB 결과나 화면·배포·성능을 보장하지 않는다. 타입 검사는 `tsconfig.tsbuildinfo`를 생성할 수 있다.
-
-접속 대상과 쓰기 영향을 확인한 다음, 필요한 데이터 생성·웹 빌드·Cloudflare 어댑터 검증을 수행한다.
-
-```bash
-pnpm build:data
-pnpm build
-pnpm exec next-on-pages
-```
-
-위 세 명령을 실행하는 것만으로 CI와 같아지는 것은 아니다. `build:data`는 CI의 카테고리·기간·all-posts 생성 범위와 일치하지 않으며, CI의 최종 빌드는 `next-on-pages`를 사용한다. [build-parallel.sh](../build-parallel.sh)도 홈에서 사용하지 않는 조합을 실행하고 macOS `sysctl`에 의존한다. 필요한 생성 범위와 실행 환경을 먼저 정리한다.
-
-`dag`도 업데이트한다면 별도 저장소의 [AGENTS.md](../../dag/AGENTS.md)와 기존 테스트를 읽는다. `dag_tests`의 클러스터 테스트는 일부 회귀 확인이며 실제 크롤링·AI 분석·운영 전체를 보장하지 않는다.
+현재 [공통 명령](../AGENTS.md)과 [검증 규칙](agent-rules/verification.md)을 따른다.
+[랭킹 SQL 시험](../lib/__tests__/ranked-query.test.ts), 전용 DB 시험, 브라우저, Worker 검증의 범위를 각각 기록한다.
+[기존 병렬 빌드](../build-parallel.sh)는 macOS `sysctl`에 의존하며 현재 CI의 생성 범위를 재현하지 않는다.
 
 ## 6. 대표적인 사용자 시나리오 검증
 
@@ -137,17 +118,3 @@ pnpm exec next-on-pages
 - 기존 문제, 업데이트 과정에서 해결한 호환 문제, 남은 기능 개선의 구분.
 - 최종 배포 방식, JSON 갱신 경로·생성 범위, 외부 설정 의존 부분.
 - 새·기존 문서의 갱신·폐기·설계 이력 전환 여부와 기준일.
-
-## 8. 별도 채팅에 전달할 요청문
-
-```text
-이 Isshoo 프로젝트의 README.md와 doc/UPGRADE_HANDOFF.md를 먼저 읽고,
-doc/WEB_IMPLEMENTATION.md, doc/DATA_PIPELINE.md, doc/DOCUMENTATION_DRIFT.md도 참고해 주세요.
-2026-10-04 문서는 조사 당시 기준점이므로 현재 작업 트리·의존성·운영을 다시 확인해 주세요.
-우선 이 웹 저장소의 라이브러리를 최신 버전으로 업데이트하고 필요한 호환 대응과 검증을 진행한 뒤,
-기존 문서의 싱크를 현행화해 주세요.
-기존 사용자 변경을 보존하고, 웹과 인접 dag 저장소가 같은 DB 데이터에 의존하는 점과
-홈 조회·빌드에 DB 노출 상태 갱신이 있는 점을 고려해 주세요.
-dag·공통 DB·호스팅 변경이 필요하다면 필요성과 작업 범위를 명확히 해 주세요.
-미구현 기업용 기능은 구현된 것으로 취급하지 말고 이번 업데이트와 구분해서 기록해 주세요.
-```

@@ -18,34 +18,32 @@
 
 ## 로컬 검증
 
-Node 24.19.0과 `package.json`에 고정된 pnpm 12.9.1을 사용한다. `.nvmrc`의 Node 버전을 선택하고 실제 CLI 버전을 확인한 뒤 의존성을 설치한다.
+[공통 지침](AGENTS.md)에 따라 로컬 스크립트는 Bun으로 호출한다.
+Node 실행 환경과 패치가 포함된 pnpm 설치·CI는 유지한다. 의존성이 준비돼 있으면 설치를 생략한다.
 
 ```sh
-nvm install
 nvm use
 node --version # v24.19.0
-# 필요한 경우 이 Node 환경에 pnpm 설치: npm install --global pnpm@12.9.1
+bun --version
 pnpm --version # 12.9.1
 pnpm install --frozen-lockfile
 ```
-
-기존 개발 서버는 자동 재시작하지 않았다. 업그레이드 버전을 사용하려면 이 환경에서 서버를 재시작한다.
 
 Next 빌드는 PostgreSQL 데이터를 조회하며 홈 데이터 쿼리는 노출 기록을 쓸 수 있다. 테스트에서는 업무 `.env`를 복사하지 않고 별도의 로컬 fixture DB와 환경을 사용한다. `build:data`도 실제 데이터 생산 명령이므로 검증 환경을 확인한 후 실행한다. `POSTGRES_*`와 `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`는 빌드 환경에 필요하며, `NEXT_PUBLIC_*`는 빌드 시 브라우저 코드에 들어간다.
 
 ```sh
 # 안전한 fixture 환경에서 수행. Next build도 이 명령 안에서 실행된다.
-pnpm build:cloudflare
+bun run build:cloudflare
 
 # 이미 만든 산출물만 로컬 Workers 런타임으로 실행한다.
-pnpm preview:cloudflare
+bun run preview:cloudflare
 ```
 
 `.dev.vars.example`은 비밀값이 없는 환경 선택 템플릿이다. 필요하면 `.dev.vars`로 복사하며 git에 넣지 않는다. `NEXTJS_ENV=production`은 production Next 환경 파일을 선택한다. 검증 전용 복사본에서는 업무 `.env*`를 제외하고 fixture 변수를 명시한다. `next dev`는 Node 개발 서버이므로 Workers runtime 검증을 대신하지 않는다. [OpenNext 환경 변수](https://opennext.js.org/cloudflare/howtos/env-vars), [build/preview/deploy 차이](https://opennext.js.org/cloudflare/cli)
 
 확인할 경로는 홈, 카테고리, 검색, 빌드된 키워드/상세 페이지, 목록 JSON/manifest, `_next/static` 자산, 미생성 키워드/상세 404다. 개발 fixture인 `/test-feed/`와 `/api/test-feed/...`는 production에서 404여야 한다. 미생성 상세 URL은 현재 `dynamicParams=false` 계약을 유지하며 실시간 DB fallback으로 바꾸지 않는다.
 
-2026-10-05 검증에서는 실제 `pnpm build:cloudflare`가 성공했고, 합성 글·댓글·키워드가 있는 전용 DB에서 생성한 23개 정적 경로의 재검증 설정은 모두 `false`였다. DB 환경 변수를 주지 않은 로컬 Worker에서 HTML/RSC, JSON 7개의 바이트·캐시 정책, 미생성 경로와 production 테스트 경로의 404 등 22개 점검을 통과했다. [Worker 응답 검증](/Users/craigchoi/silla/is/doc/validation/next16-final-worker-smoke-2026-10-05.json), [제품 설정 SHA·번들 검증](/Users/craigchoi/silla/is/doc/validation/next16-final-worker-bundle-2026-10-05.json)에 증거를 기록했다. 실제 콘텐츠 규모의 빌드와 운영 R2 경로는 아래 수동 인수 항목으로 확인한다.
+2026-10-05 검증에서는 실제 `pnpm build:cloudflare`가 성공했고, 합성 글·댓글·키워드가 있는 전용 DB에서 생성한 23개 정적 경로의 재검증 설정은 모두 `false`였다. DB 환경 변수를 주지 않은 로컬 Worker에서 HTML/RSC, JSON 7개의 바이트·캐시 정책, 미생성 경로와 production 테스트 경로의 404 등 22개 점검을 통과했다. [Worker 응답 검증](doc/validation/next16-final-worker-smoke-2026-10-05.json), [제품 설정 SHA·번들 검증](doc/validation/next16-final-worker-bundle-2026-10-05.json)에 증거를 기록했다. 실제 콘텐츠 규모의 빌드와 운영 R2 경로는 아래 수동 인수 항목으로 확인한다.
 
 ## 첫 수동 배포 준비
 
@@ -58,7 +56,7 @@ pnpm preview:cloudflare
 아래 명령은 **실제로 원격 사이트를 배포**하며 이번 로컬 검증에서는 실행하지 않는다. 빌드는 다시 실행하지 않으므로 준비한 산출물을 먼저 확인한다.
 
 ```sh
-pnpm deploy:cloudflare
+bun run deploy:cloudflare
 ```
 
 기존 대시보드 runtime 값을 보존해야 할 때는 다음 CLI 형태를 사용한다.

@@ -46,8 +46,9 @@
 
 Temporal의 유효한 수정 전 표적 시험은 5 failed / 1 passed였다. 추가 scope 및 standalone rotation
 실패도 재현 후 수정했다. legacy MV를 복제한 fixture의 미래 입력 혼합 값 495/915가 명시적
-migration 후 기대값 15/15가 됐다. 호환성·원본 백업·transaction rollback·정확한 실행 명령은
-[Temporal 검증 보고서](/Users/craigchoi/tem/docs/is-feed-recovery-validation-2026-10-05.md)에 있다.
+migration 후 기대값 15/15가 됐다. 당시 호환성·백업·rollback·실행 명령의 근거는
+별도 `tem` 저장소의 과거 `docs/is-feed-recovery-validation-2026-10-05.md` 기록이다.
+현재 checkout에는 해당 보고서가 없다. 현행 소비 계약은 [데이터 규칙](agent-rules/data.md)에서 확인한다.
 
 ## 브라우저 환경과 증거
 

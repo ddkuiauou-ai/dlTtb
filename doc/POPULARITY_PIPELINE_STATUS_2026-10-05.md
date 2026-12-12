@@ -124,7 +124,7 @@ T2 기본 재관측 간격은 180·1440·2880분이므로 이 기본 간격만�
 - 최근 실제 작업 종료는 06:37:57 KST의 Arca snapshot이다.
   17개 게시판 discovery는 Temporal 상태 `COMPLETED`여도 업무 결과는 `partial_failure`였다.
   글 적재 일부 성공과 전체 수집·후처리 성공은 구분해야 한다.
-- 기존 [`IS 복구 검증 문서`](/Users/craigchoi/tem/docs/is-feed-recovery-validation-2026-10-05.md)는
+- 당시 별도 `tem`의 `docs/is-feed-recovery-validation-2026-10-05.md`와 [웹 검증 기록](FEED_RECOVERY_VERIFICATION_2026-10-05.md)은
   코드·격리 검증만 수행했고 실제 업무 DB migration, 워커 교체, 스케줄 운영 전환은 수행하지 않았다고 기록한다.
   이번 현재 조회 결과도 그 상태와 일치한다.
 
