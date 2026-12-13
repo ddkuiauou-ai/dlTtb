@@ -21,7 +21,7 @@ function SearchLoadingSkeleton() {
 
 export default function SearchPage() {
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-muted">
       <Header />
       <main className="w-full max-w-screen-xl mx-auto px-0 md:px-4 py-6">
         <div className="flex xl:gap-6">

@@ -7,10 +7,20 @@ import { PostViewerModal } from '@/components/post-viewer-modal'
 import { TailwindIndicator } from '@/components/tailwind-indicator'
 import { ClientClerkProvider } from '@/components/clerk-provider'
 
+const description = '여러 커뮤니티의 인기 글을 한눈에 모아 보는 모봄'
+
 export const metadata: Metadata = {
-  title: '뭔일 있슈?',
-  description: '모든 커뮤니티의 모든 글을 한 곳에서',
-  generator: 'v0.dev',
+  metadataBase: new URL('https://mobom.zip'),
+  title: '모봄',
+  description,
+  applicationName: '모봄',
+  openGraph: {
+    siteName: '모봄',
+    title: '모봄',
+    description,
+    locale: 'ko_KR',
+    type: 'website',
+  },
 }
 
 export default function RootLayout({

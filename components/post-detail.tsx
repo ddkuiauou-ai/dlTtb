@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { BrandIcon } from "@/components/brand-icon";
+import { getCommunityName } from "@/lib/community-sites";
 import { prepareReturnFromDetail } from "@/lib/restore-session";
 import {
   ThumbsUp,
@@ -30,16 +31,6 @@ interface PostDetailProps {
   : never;
   inDialog?: boolean;
 }
-
-const communityColors: Record<string, string> = {
-  FMKorea: "bg-blue-100 text-blue-800",
-  Clien: "bg-green-100 text-green-800",
-  Inven: "bg-purple-100 text-purple-800",
-  MLBPARK: "bg-orange-100 text-orange-800",
-  디시인사이드: "bg-red-100 text-red-800",
-  루리웹: "bg-yellow-100 text-yellow-800",
-  보배드림: "bg-indigo-100 text-indigo-800",
-};
 
 export function PostDetail({ post, inDialog }: PostDetailProps) {
   const [upvoted, setUpvoted] = useState(false);
@@ -445,25 +436,20 @@ export function PostDetail({ post, inDialog }: PostDetailProps) {
       <Card>
         <CardHeader className="space-y-4">
           <div className="flex items-center justify-between">
-            <Badge
-              variant="secondary"
-              className={
-                communityColors[post.siteName || post.site] || "bg-gray-100 text-gray-800"}
-            >
-              {post.siteName || post.site}            </Badge>
-            <div className="flex items-center gap-2 text-sm text-gray-500">
-              {hasYouTube && <BrandIcon name="youtube" useBrandColor className="h-3.5 w-3.5" />}
-              {hasX && <BrandIcon name="X" useBrandColor className="h-3.5 w-3.5" />}
+            <Badge variant="secondary">{getCommunityName(post.site, post.siteName)}</Badge>
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              {hasYouTube && <BrandIcon name="youtube" className="h-3.5 w-3.5" />}
+              {hasX && <BrandIcon name="X" className="h-3.5 w-3.5" />}
               <Eye className="h-4 w-4" />
               <span>{post.viewCount?.toLocaleString?.() ?? 0}</span>
             </div>
           </div>
 
-          <h1 className="text-2xl md:text-3xl font-bold text-gray-900 leading-tight">
+          <h1 className="text-2xl md:text-3xl font-bold text-foreground leading-tight">
             {inDialog ? (
               <Link
                 href={`/posts/${post.id}`}
-                className="transition-colors hover:text-gray-400 hover:underline"
+                className="transition-colors hover:text-muted-foreground hover:underline"
               >
                 {post.title}
               </Link>
@@ -485,7 +471,7 @@ export function PostDetail({ post, inDialog }: PostDetailProps) {
                 <div className="font-medium text-sm">
                   {post.author ?? "익명"}
                 </div>
-                <div className="text-xs text-gray-500">
+                <div className="text-xs text-muted-foreground">
                   {formatDate(post.timestamp)}
                 </div>
               </div>
@@ -516,7 +502,7 @@ export function PostDetail({ post, inDialog }: PostDetailProps) {
                 href={post.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs text-blue-600 underline hover:text-blue-800"
+                className="text-xs font-medium text-foreground underline underline-offset-2 hover:text-muted-foreground"
               >
                 원본 게시글 보기 ↗
               </a>
@@ -528,7 +514,7 @@ export function PostDetail({ post, inDialog }: PostDetailProps) {
             <div className="mt-2 space-y-2">
               {categories.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-gray-500">카테고리</span>
+                  <span className="text-xs text-muted-foreground">카테고리</span>
                   {categories.map((c: string | number, idx: number) => (
                     <Badge key={`cat-${idx}`} variant="secondary">
                       {String(c)}
@@ -538,11 +524,11 @@ export function PostDetail({ post, inDialog }: PostDetailProps) {
               )}
               {tags.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-gray-500">태그</span>
+                  <span className="text-xs text-muted-foreground">태그</span>
                   {tags.map((t: string | number, idx: number) => (
                     <Link key={`tag-${idx}`} href={getKeywordLink(String(t))} passHref>
                       <span
-                        className="inline-flex items-center rounded-full border px-2 py-0.5 text-xs text-gray-700 bg-gray-50 hover:bg-gray-100 hover:text-gray-900 cursor-pointer"
+                        className="inline-flex items-center rounded-full border bg-muted px-2 py-0.5 text-xs text-foreground hover:bg-accent hover:underline"
                       >
                         #{String(t)}
                       </span>

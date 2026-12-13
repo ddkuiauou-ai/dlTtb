@@ -12,8 +12,8 @@
   URL을 지정하면 직접 관리하는 서버를 쓴다. 설치된 Chromium을 먼저 확인한다.
   전용 브라우저 설치가 필요한 경우에만 `bun run test:browser:install`을 검토한다.
 - [브라우저 시험](../../tests/browser/README.md)은 `/test-feed/` 합성 글과 실제 컴포넌트를 쓴다.
-  `bun run test:browser`에서 [목록](../../tests/browser/feed.spec.ts)과 [읽음](../../tests/browser/read-status.spec.ts) 중
-  영향받은 시나리오를 선택한다. 실제 화면도 [UI 규칙](ui.md)으로 확인한다.
+  `bun run test:browser`에서 [목록](../../tests/browser/feed.spec.ts), [읽음](../../tests/browser/read-status.spec.ts),
+  [모봄 상호작용](../../tests/browser/mobom.spec.ts) 중 영향받은 시나리오를 선택한다. 실제 화면도 [UI 규칙](ui.md)으로 확인한다.
   Chromium 모바일 폭은 에뮬레이션이다. 실기기·Safari·실제 로그인 검증은 별도다.
 
 ## DB와 생성물

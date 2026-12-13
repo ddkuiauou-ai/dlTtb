@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 
 /**
@@ -9,6 +8,7 @@ import { Loader2 } from "lucide-react";
  * of the main page ("/"). Also supports touch pull detection on mobile.
  */
 export default function TopRefreshOnScroll({
+  onRefresh,
   cooldownMs = 4000,
   pullThreshold = 70,
   topThreshold = 2,
@@ -18,6 +18,7 @@ export default function TopRefreshOnScroll({
   spinnerDurationMs = 1400,
   spinnerText = "새로고침 중…",
 }: {
+  onRefresh: () => void;
   cooldownMs?: number;
   pullThreshold?: number; // touch pull distance in px to trigger at top
   topThreshold?: number;  // scrollY <= this is considered at top
@@ -27,12 +28,6 @@ export default function TopRefreshOnScroll({
   spinnerDurationMs?: number;
   spinnerText?: string;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-
-  // Only enable on the main route
-  const enabled = pathname === "/";
-
   const lastYRef = useRef<number>(0);
   const scrollingUpRef = useRef<boolean>(false);
   const coolingRef = useRef<boolean>(false);
@@ -45,13 +40,10 @@ export default function TopRefreshOnScroll({
   const upAccumRef = useRef<number>(0);
 
   useEffect(() => {
-    if (!enabled) return;
-
     const triggerRefresh = () => {
       if (coolingRef.current) return;
       coolingRef.current = true;
-      // Soft refresh server components without a hard navigation
-      router.refresh();
+      onRefresh();
       if (showSpinner) {
         setIsRefreshing(true);
         window.setTimeout(() => setIsRefreshing(false), spinnerDurationMs);
@@ -134,8 +126,7 @@ export default function TopRefreshOnScroll({
       window.removeEventListener("touchend", onTouchEnd);
     };
   }, [
-    enabled,
-    router,
+    onRefresh,
     cooldownMs,
     pullThreshold,
     topThreshold,
@@ -148,12 +139,12 @@ export default function TopRefreshOnScroll({
   return showSpinner ? (
     <div
       aria-live="polite"
-      className={`pointer-events-none fixed left-1/2 z-[60] transition-all duration-200 ease-out
+      className={`pointer-events-none fixed left-1/2 z-[60] transition-all duration-200 ease-out motion-reduce:transition-none
       -translate-x-1/2 ${isRefreshing ? "opacity-100" : "opacity-0 -translate-y-3"}
       top-[calc(env(safe-area-inset-top,0)+0.75rem)]`}
     >
       <div className="flex items-center gap-2 rounded-full bg-black/70 text-white text-xs px-3 py-1.5 shadow-lg backdrop-blur-sm">
-        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
         <span>{spinnerText}</span>
       </div>
     </div>

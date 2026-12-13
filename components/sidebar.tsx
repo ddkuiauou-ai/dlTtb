@@ -25,40 +25,40 @@ export async function Sidebar() {
   return (
     <div className="space-y-6">
       {/* Trending Keywords */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-lg flex items-center gap-2">
-            <TrendingUp className="h-5 w-5" />
-            실시간 인기 키워드<div className="text-xs text-gray-500">최근 6시간 기준</div>
+      <Card className="rounded-xl">
+        <CardHeader className="px-5 pt-5 pb-3">
+          <CardTitle className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base">
+            <TrendingUp className="size-5 shrink-0" aria-hidden="true" />
+            실시간 인기 키워드<span className="text-xs font-normal text-muted-foreground">최근 6시간 기준</span>
           </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="px-5 pb-5">
           <TrendingKeywordList keywords={trendingKeywords} />
         </CardContent>
       </Card>
 
       {/* Category Filter */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-lg flex items-center gap-2">
-            <Filter className="h-5 w-5" />
+      <Card className="rounded-xl">
+        <CardHeader className="px-5 pt-5 pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Filter className="size-5 shrink-0" aria-hidden="true" />
             카테고리
           </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="px-5 pb-5">
           <CategoryList />
         </CardContent>
       </Card>
 
       {/* Statistics */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-lg">오늘의 통계 · 서버 <ServerTimeDisplay /></CardTitle>
-          <div className="text-xs text-gray-500">
+      <Card className="rounded-xl">
+        <CardHeader className="px-5 pt-5 pb-3">
+          <CardTitle className="text-base">오늘의 통계 · 서버 <ServerTimeDisplay /></CardTitle>
+          <div className="text-xs text-muted-foreground">
             지난 24시간 내 · 빌드 {builtLabel}
           </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="px-5 pb-5">
           <SidebarStats stats={stats} />
         </CardContent>
       </Card>

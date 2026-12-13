@@ -1,12 +1,16 @@
 import { Suspense } from 'react';
+import type { Metadata } from 'next';
 import { Header } from "@/components/header";
 import PostGrid from "@/components/post-grid";
 import { Sidebar } from "@/components/sidebar";
 import { Footer } from "@/components/footer";
-import TopRefreshOnScroll from "@/components/top-refresh-on-scroll";
 import { getMainPagePosts, getClusterTopPosts } from "@/lib/queries";
 import { sampleForClamp } from "@/lib/server-random-clamp";
 import type { Range } from "@/lib/types";
+
+export const metadata: Metadata = {
+  alternates: { canonical: '/' },
+};
 
 export default async function Home() {
   const selectedRange: Range = "24h";
@@ -96,13 +100,11 @@ export default async function Home() {
   logSection("fresh", fresh);
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* When on main ("/"), refresh when the user scrolls up to top */}
-      <TopRefreshOnScroll />
-      <Header />
-      <main className="w-full max-w-screen-xl mx-auto px-0 md:px-4 py-6">
+    <div className="min-h-screen bg-muted">
+      <Header refreshOnPull />
+      <main className="w-full max-w-screen-xl mx-auto px-4 py-6">
         <div className="flex xl:gap-6">
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <div className="space-y-10">
               {/* 섹션별 목적에 맞는 고정/연동 + 교차 중복 제거 */}
               <Suspense fallback={<div>Loading...</div>}>

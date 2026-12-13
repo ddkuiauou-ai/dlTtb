@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import type { CommunityItem } from '@/components/community-presence-selector';
 import InfinitePostList from '@/components/infinite-post-list';
 import PostGrid from '@/components/post-grid';
 import { PostListProvider } from '@/context/post-list-context';
@@ -16,9 +17,13 @@ declare global {
   interface Window { __FIXTURE_CACHE__?: typeof idbCache; }
 }
 
-export default function FeedFixture({ scenario, topHeight, mixed, legacy, columns, emptySeed, fixed, naturalUpper }: { scenario: string; topHeight: number; mixed: boolean; legacy: boolean; columns: string; emptySeed: boolean; fixed: boolean; naturalUpper: boolean }) {
+export default function FeedFixture({ scenario, topHeight, mixed, legacy, columns, emptySeed, fixed, naturalUpper, communities }: { scenario: string; topHeight: number; mixed: boolean; legacy: boolean; columns: string; emptySeed: boolean; fixed: boolean; naturalUpper: boolean; communities?: CommunityItem[] }) {
   const [safeScenario, setScenario] = useState(isFixtureScenario(scenario) ? scenario : 'normal');
-  const posts = makeFixturePosts(safeScenario);
+  const fixturePosts = makeFixturePosts(safeScenario);
+  const posts = communities ? fixturePosts.map((post, index) => {
+    const { id, label } = communities[index % communities.length];
+    return { ...post, community: id, communityId: id, communityLabel: label };
+  }) : fixturePosts;
   const [hasSeed, setHasSeed] = useState(!emptySeed);
   const initial = hasSeed ? posts.slice(0, FIXTURE_PAGE_SIZE) : [];
   const [height, setHeight] = useState(Math.max(0, Math.min(5000, topHeight)));
@@ -45,7 +50,7 @@ export default function FeedFixture({ scenario, topHeight, mixed, legacy, column
   return (
     <main data-testid="fixture" data-scenario={safeScenario} data-mixed={String(mixed)} style={{ width: 'min(1200px, 100%)', margin: '0 auto' }}>
       <style>{`.fixture-feed .post-anchor{box-sizing:border-box}.fixture-feed{overflow-anchor:none}${fixed ? heights.join('') : ''}`}</style>
-      <nav style={{ position: 'fixed', top: 0, right: 0, zIndex: 50, background: 'white', padding: 4 }} aria-label="검증 제어">
+      <nav style={{ position: 'fixed', top: communities ? 64 : 0, right: 0, zIndex: 50, background: 'white', padding: 4 }} aria-label="검증 제어">
         <button onClick={() => setHeight(3000)}>상단 3000</button>{' '}
         <button onClick={() => setHeight(180)}>상단 180</button>{' '}
         <button onClick={() => setPopulated(value => !value)}>상단 데이터 전환</button>{' '}
@@ -62,7 +67,7 @@ export default function FeedFixture({ scenario, topHeight, mixed, legacy, column
       </section>
       <section className="fixture-feed" data-testid="feed">
         <PostListProvider postIds={posts.map(post => post.id)}>
-          <InfinitePostList initialPosts={initial} layout={feedLayout} cardLayoutOverride={cardLayout} readFilter={readFilter} jsonBase={base} storageKeyPrefix={storageKey} listColumns={columns === '3' ? '3-2-1' : 'auto-2'} windowScrollMargin={legacy ? 0 : 'auto'} />
+          <InfinitePostList initialPosts={initial} layout={feedLayout} cardLayoutOverride={cardLayout} readFilter={readFilter} jsonBase={base} enablePaging={!communities} storageKeyPrefix={storageKey} listColumns={columns === '3' ? '3-2-1' : 'auto-2'} windowScrollMargin={legacy ? 0 : 'auto'} />
         </PostListProvider>
       </section>
       {fixed ? <div data-testid="reference" aria-hidden="true" style={{ position: 'absolute', left: -20000, top: 0, width: 'min(1200px, 100%)' }}>

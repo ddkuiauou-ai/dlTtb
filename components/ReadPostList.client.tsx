@@ -15,7 +15,7 @@ interface ReadPost extends ReadRecord {
   id: string;
 }
 
-const linkClassName = "text-sm text-gray-600 hover:text-black truncate block";
+const linkClassName = "text-sm text-muted-foreground hover:text-foreground truncate block";
 
 export function ReadPostList() {
   const [readPosts, setReadPosts] = useState<ReadPost[]>([]);
@@ -61,7 +61,7 @@ export function ReadPostList() {
 
   return (
     <div className="p-4 border-t border-gray-200">
-      <h3 className="font-semibold mb-2 text-sm text-gray-800">최근 읽은 글</h3>
+      <h3 className="font-semibold mb-2 text-sm text-foreground">최근 읽은 글</h3>
       <ul className="space-y-2">
         {readPosts.map(post => (
           <li key={post.id}>

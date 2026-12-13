@@ -1,15 +1,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-
-const communityColors: Record<string, string> = {
-  FMKorea: "bg-blue-100 text-blue-800",
-  Clien: "bg-green-100 text-green-800",
-  Inven: "bg-purple-100 text-purple-800",
-  MLBPARK: "bg-orange-100 text-orange-800",
-  디시인사이드: "bg-red-100 text-red-800",
-  루리웹: "bg-yellow-100 text-yellow-800",
-  보배드림: "bg-indigo-100 text-indigo-800",
-}
+import { getCommunityName } from "@/lib/community-sites"
 
 type RelatedItem = {
   id: string;
@@ -57,18 +48,13 @@ export function RelatedPosts({ items }: RelatedPostsProps) {
               href={`/posts/${post.id}`}
               className="block"
             >
-              <div className="flex items-start justify-between gap-3 p-3 rounded-lg hover:bg-gray-50 transition-colors">
+              <div className="flex items-start justify-between gap-3 p-3 rounded-lg hover:bg-accent transition-colors">
                 <div className="min-w-0">
-                  <h3 className="post-title font-semibold text-gray-900 line-clamp-2 mb-1">{post.title || post.id}</h3>
-                  <div className="flex items-center gap-2 text-xs text-gray-500">
-                    <Badge
-                      variant="secondary"
-                      className={communityColors[post.siteName || post.site] || "bg-gray-100 text-gray-800"}
-                    >
-                      {post.siteName || post.site}
-                    </Badge>
+                  <h3 className="post-title font-semibold text-foreground line-clamp-2 mb-1">{post.title || post.id}</h3>
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Badge variant="secondary">{getCommunityName(post.site, post.siteName)}</Badge>
                     <span>· {timeAgo(post.timestamp)}</span>
-                    <span className="text-gray-400">· {reason(post)}</span>
+                    <span>· {reason(post)}</span>
                   </div>
                 </div>
               </div>

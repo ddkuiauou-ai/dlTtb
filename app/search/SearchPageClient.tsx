@@ -72,14 +72,14 @@ export default function SearchPageClient() {
       <ul className="space-y-4">
         {results.map((result) => (
           <li key={result.id}>
-            <Link href={`/posts/${result.id}`}>
-              <div className="flex items-center p-4 border rounded-lg hover:bg-gray-50">
+            <Link href={`/posts/${result.id}`} className="post-thumbnail-link group block rounded-lg">
+              <div className="flex items-center p-4 border rounded-lg group-hover:bg-accent group-focus-visible:bg-accent">
                 {result.image && (
-                  <img src={result.image} alt={result.title} className="w-24 h-24 object-cover rounded-md mr-4" />
+                  <img src={result.image} alt="" className="post-thumbnail w-24 h-24 object-cover rounded-md mr-4" />
                 )}
                 <div>
-                  <h3 className="text-lg font-semibold text-blue-600 hover:underline">{result.title}</h3>
-                  <p className="text-sm text-gray-600 mt-1">Match score: {result.score.toFixed(2)}</p>
+                  <h3 className="text-lg font-semibold text-foreground group-hover:underline group-focus-visible:underline">{result.title}</h3>
+                  <p className="text-sm text-muted-foreground mt-1">Match score: {result.score.toFixed(2)}</p>
                 </div>
               </div>
             </Link>
@@ -93,7 +93,7 @@ export default function SearchPageClient() {
     <Card>
       <CardHeader>
         <CardTitle className="text-2xl">
-          검색 결과: <span className="font-bold text-blue-600">{query}</span>
+          검색 결과: <span className="font-bold">{query}</span>
         </CardTitle>
       </CardHeader>
       <CardContent>

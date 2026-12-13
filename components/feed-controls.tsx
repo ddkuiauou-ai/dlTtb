@@ -111,7 +111,7 @@ export function FeedControls({
                                 </button>
                             </PopoverTrigger>
                             <PopoverContent align="start" className="w-44 p-1" sideOffset={6}>
-                                <div className="px-2 py-1 text-[13px] text-gray-500" aria-hidden>
+                                <div className="px-2 py-1 text-[13px] text-muted-foreground" aria-hidden>
                                     최근 글 범위
                                 </div>
                                 <div role="menu" aria-label="시간 범위" className="pb-1">
@@ -120,7 +120,7 @@ export function FeedControls({
                                             key={r}
                                             role="menuitemradio"
                                             aria-checked={range === r}
-                                            className={`w-full text-left px-2 py-1.5 rounded-md text-sm ${range === r ? 'bg-gray-100 dark:bg-neutral-800 font-medium' : 'hover:bg-gray-50 dark:hover:bg-neutral-900'}`}
+                                            className={`w-full text-left px-2 py-1.5 rounded-md text-sm ${range === r ? 'bg-primary text-primary-foreground font-medium' : 'hover:bg-accent'}`}
                                             onClick={() => setRange(r)}
                                         >
                                             {labels[r]}
@@ -130,14 +130,14 @@ export function FeedControls({
                                 <div className="mt-1 pt-1 border-t">
                                     <button
                                         type="button"
-                                        className="w-full text-left px-2 py-1.5 rounded-md text-sm inline-flex items-center justify-between hover:bg-gray-50 dark:hover:bg-neutral-900"
+                                        className="w-full text-left px-2 py-1.5 rounded-md text-sm inline-flex items-center justify-between hover:bg-accent"
                                         onClick={() => setReadFilter('read')}
                                         aria-label="읽은 글만 보기"
                                         title="읽은 글만 보기"
                                     >
                                         <span>읽은 글만 보기</span>
                                         {metrics && (
-                                            <Badge variant="secondary" className="px-1.5 py-0 h-5 text-xs bg-gray-100 text-gray-800 border-0" aria-label={`읽은 글 ${metrics.read}개`}>
+                                            <Badge variant="secondary" className="px-1.5 py-0 h-5 text-xs border-0" aria-label={`읽은 글 ${metrics.read}개`}>
                                                 <CountingNumber number={metrics.read} />
                                             </Badge>
                                         )}
@@ -159,7 +159,7 @@ export function FeedControls({
                             {metrics && (
                                 <Badge
                                     variant="secondary"
-                                    className="px-1.5 py-0 h-5 text-xs bg-blue-100 text-blue-800 border-0"
+                                    className="px-1.5 py-0 h-5 text-xs border-0"
                                     aria-label={
                                         readFilter === 'read'
                                             ? `전체 ${metrics.total}개`
@@ -200,7 +200,7 @@ export function FeedControls({
                                 </button>
                             </PopoverTrigger>
                             <PopoverContent align="start" className="w-44 p-1" sideOffset={6}>
-                                <div className="px-2 py-1 text-[13px] text-gray-500" aria-hidden>
+                                <div className="px-2 py-1 text-[13px] text-muted-foreground" aria-hidden>
                                     최근 글 범위
                                 </div>
                                 <div role="menu" aria-label="시간 범위" className="pb-1">
@@ -209,7 +209,7 @@ export function FeedControls({
                                             key={r}
                                             role="menuitemradio"
                                             aria-checked={range === r}
-                                            className={`w-full text-left px-2 py-1.5 rounded-md text-sm ${range === r ? 'bg-gray-100 dark:bg-neutral-800 font-medium' : 'hover:bg-gray-50 dark:hover:bg-neutral-900'}`}
+                                            className={`w-full text-left px-2 py-1.5 rounded-md text-sm ${range === r ? 'bg-primary text-primary-foreground font-medium' : 'hover:bg-accent'}`}
                                             onClick={() => setRange(r)}
                                         >
                                             {labels[r]}
@@ -219,14 +219,14 @@ export function FeedControls({
                                 <div className="mt-1 pt-1 border-t">
                                     <button
                                         type="button"
-                                        className="w-full text-left px-2 py-1.5 rounded-md text-sm inline-flex items-center justify-between hover:bg-gray-50 dark:hover:bg-neutral-900"
+                                        className="w-full text-left px-2 py-1.5 rounded-md text-sm inline-flex items-center justify-between hover:bg-accent"
                                         onClick={() => setReadFilter('read')}
                                         aria-label="읽은 글만 보기"
                                         title="읽은 글만 보기"
                                     >
                                         <span>읽은 글만 보기</span>
                                         {metrics && (
-                                            <Badge variant="secondary" className="px-1.5 py-0 h-5 text-xs bg-gray-100 text-gray-800 border-0" aria-label={`읽은 글 ${metrics.read}개`}>
+                                            <Badge variant="secondary" className="px-1.5 py-0 h-5 text-xs border-0" aria-label={`읽은 글 ${metrics.read}개`}>
                                                 <CountingNumber number={metrics.read} />
                                             </Badge>
                                         )}
@@ -247,7 +247,7 @@ export function FeedControls({
                             {metrics && (
                                 <Badge
                                     variant="secondary"
-                                    className="px-1.5 py-0 h-5 text-xs bg-blue-100 text-blue-800 border-0"
+                                    className="px-1.5 py-0 h-5 text-xs border-0"
                                     aria-label={
                                         readFilter === 'read'
                                             ? `전체 ${metrics.total}개`

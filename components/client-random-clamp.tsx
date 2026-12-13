@@ -189,13 +189,13 @@ export default function ClientRandomClamp({
                 <div
                     ref={measureRef}
                     aria-hidden
-                    className="opacity-0 pointer-events-none absolute inset-0 grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(22rem,1fr))]"
+                    className="opacity-0 pointer-events-none absolute inset-0 grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr))]"
                 >
                     <div className="h-0" />
                 </div>
 
                 {/* 사용자에게 보이는 얇은 스켈레톤 */}
-                <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(22rem,1fr))]">
+                <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr))]">
                     {Array.from({ length: Math.min(sampleMax, Math.max(1, rows) * 3) }).map((_, i) => (
                         <SkeletonCard key={i} />
                     ))}

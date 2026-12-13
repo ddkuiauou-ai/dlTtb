@@ -22,6 +22,7 @@ export function SearchBar({ compact = false }: { compact?: boolean }) {
   const [search, setSearch] = useState('');
   const [results, setResults] = useState<(SearchResult & SearchDocument)[]>([]);
   const [loading, setLoading] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   // Use a ref to hold the minisearch instance
   const miniSearch = useRef<MiniSearch<SearchDocument> | null>(null);
@@ -29,7 +30,7 @@ export function SearchBar({ compact = false }: { compact?: boolean }) {
   // Effect to handle keyboard shortcut for opening the search
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.key === 'k' && (e.metaKey || e.ctrlKey)) {
+      if (e.key === 'k' && (e.metaKey || e.ctrlKey) && trigger.current?.getClientRects().length) {
         e.preventDefault();
         setOpen((open) => !open);
       }
@@ -77,22 +78,24 @@ export function SearchBar({ compact = false }: { compact?: boolean }) {
   return (
     <>
       <Button
+        ref={trigger}
         variant="outline"
         className={cn(
-          "relative h-8 w-full rounded-[0.5rem] bg-background text-sm font-normal text-muted-foreground shadow-none",
-          compact ? "justify-center px-0" : "justify-start sm:pr-12",
+          "relative h-9 w-full rounded-[0.5rem] bg-muted text-sm font-normal text-muted-foreground shadow-none",
+          compact ? "justify-center px-0" : "justify-start px-3 lg:pr-14",
         )}
         aria-label="게시물 검색"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(true)}
       >
-        {compact ? <Search aria-hidden="true" /> : (
+        <Search aria-hidden="true" />
+        {!compact && (
           <>
             <span className="hidden lg:inline-flex">게시물 검색...</span>
             <span className="inline-flex lg:hidden">검색...</span>
-            <kbd className="pointer-events-none absolute right-[0.3rem] top-[0.3rem] hidden h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium opacity-100 sm:flex">
-              <span className="text-xs">⌘</span>K
+            <kbd className="pointer-events-none absolute right-2 hidden h-5 select-none items-center rounded border bg-background px-1 font-sans text-[10px] font-medium lg:flex">
+              Ctrl K
             </kbd>
           </>
         )}
@@ -115,10 +118,10 @@ export function SearchBar({ compact = false }: { compact?: boolean }) {
                 key={id}
                 value={`${title}-${id}`}
                 onSelect={() => handleSelect(id)}
-                className="flex items-center"
+                className="post-thumbnail-option flex items-center"
               >
                 {image ? (
-                  <img src={image} alt={title} className="mr-2 h-8 w-8 object-cover rounded" />
+                  <img src={image} alt="" className="post-thumbnail mr-2 h-8 w-8 object-cover rounded" />
                 ) : (
                   <File className="mr-2 h-4 w-4" />
                 )}

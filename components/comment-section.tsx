@@ -74,7 +74,7 @@ export function CommentSection({ comments = [] }: CommentSectionProps) {
     comment: CommentItemType;
     isReply?: boolean;
   }) => (
-    <div className={`space-y-3 ${isReply ? "ml-12 border-l-2 border-gray-100 pl-4" : ""}`}>
+    <div className={`space-y-3 ${isReply ? "ml-12 border-l-2 border-border pl-4" : ""}`}>
       <div className="flex items-start gap-3">
         <Avatar className="h-8 w-8">
           {comment.avatar ? (
@@ -86,10 +86,10 @@ export function CommentSection({ comments = [] }: CommentSectionProps) {
         <div className="flex-1 space-y-2">
           <div className="flex items-center gap-2">
             <span className="font-medium text-sm">{comment.author ?? "익명"}</span>
-            <span className="text-xs text-gray-500">{formatDate(comment.timestamp)}</span>
+            <span className="text-xs text-muted-foreground">{formatDate(comment.timestamp)}</span>
           </div>
           <div
-            className="text-gray-800 text-sm leading-relaxed"
+            className="text-foreground text-sm leading-relaxed"
             dangerouslySetInnerHTML={{ __html: comment.contentHtml ?? "" }}
           />
           <div className="flex items-center gap-4">

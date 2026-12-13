@@ -8,7 +8,7 @@ export default function CategoryLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-muted">
       <Header />
       <main className="w-full max-w-screen-xl mx-auto px-4 py-6">
         <div className="flex xl:gap-6">

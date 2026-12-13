@@ -3,7 +3,7 @@
 @config "../tailwind.config.ts";
 
 body {
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: system-ui, sans-serif;
 }
 
 @layer utilities {
@@ -25,7 +25,7 @@ body {
     --secondary: 0 0% 96.1%;
     --secondary-foreground: 0 0% 9%;
     --muted: 0 0% 96.1%;
-    --muted-foreground: 0 0% 45.1%;
+    --muted-foreground: 0 0% 42%;
     --accent: 0 0% 96.1%;
     --accent-foreground: 0 0% 9%;
     --destructive: 0 84.2% 60.2%;
@@ -40,13 +40,13 @@ body {
     --chart-5: 27 87% 67%;
     --radius: 0.5rem;
     --sidebar-background: 0 0% 98%;
-    --sidebar-foreground: 240 5.3% 26.1%;
-    --sidebar-primary: 240 5.9% 10%;
+    --sidebar-foreground: 0 0% 26.1%;
+    --sidebar-primary: 0 0% 10%;
     --sidebar-primary-foreground: 0 0% 98%;
-    --sidebar-accent: 240 4.8% 95.9%;
-    --sidebar-accent-foreground: 240 5.9% 10%;
-    --sidebar-border: 220 13% 91%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --sidebar-accent: 0 0% 95.9%;
+    --sidebar-accent-foreground: 0 0% 10%;
+    --sidebar-border: 0 0% 91%;
+    --sidebar-ring: 0 0% 28%;
   }
   .dark {
     --background: 0 0% 3.9%;
@@ -73,14 +73,14 @@ body {
     --chart-3: 30 80% 55%;
     --chart-4: 280 65% 60%;
     --chart-5: 340 75% 55%;
-    --sidebar-background: 240 5.9% 10%;
-    --sidebar-foreground: 240 4.8% 95.9%;
-    --sidebar-primary: 224.3 76.3% 48%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 240 3.7% 15.9%;
-    --sidebar-accent-foreground: 240 4.8% 95.9%;
-    --sidebar-border: 240 3.7% 15.9%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --sidebar-background: 0 0% 10%;
+    --sidebar-foreground: 0 0% 95.9%;
+    --sidebar-primary: 0 0% 95.9%;
+    --sidebar-primary-foreground: 0 0% 10%;
+    --sidebar-accent: 0 0% 15.9%;
+    --sidebar-accent-foreground: 0 0% 95.9%;
+    --sidebar-border: 0 0% 15.9%;
+    --sidebar-ring: 0 0% 83.1%;
   }
 }
 
@@ -101,6 +101,27 @@ html, body {
 @media (max-width: 1279px) {
   html, body {
     overflow-x: hidden;
+  }
+}
+
+.post-thumbnail {
+  filter: grayscale(1);
+  transition: filter 180ms ease-out, opacity 200ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.post-thumbnail-link:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+.post-thumbnail-link:focus-visible .post-thumbnail,
+.post-thumbnail-option[aria-selected="true"] .post-thumbnail {
+  filter: grayscale(0);
+}
+
+@media (any-hover: hover) and (any-pointer: fine) {
+  .post-thumbnail-link:hover .post-thumbnail {
+    filter: grayscale(0);
   }
 }
 
@@ -125,4 +146,13 @@ a.is-read .post-title,
 
 .fade-in {
   animation: fi 0.2s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .post-thumbnail {
+    transition: none;
+  }
+  .fade-in {
+    animation: none;
+  }
 }

@@ -79,7 +79,7 @@ Clerk 공개 키가 없으면 `ClientClerkProvider`는 자식만 반환하지만
 | --- | --- | --- | --- |
 | 읽음 기록 | `localStorage['readPosts:v2']`; 최대 30일/5,000개 | 서버 저장이나 계정 간 동기화 경로 없음 | [읽음 기록](../lib/read-marker.ts), `markPostAsRead` |
 | 최근 읽은 글 | 위 기록에서 최신 20개 표시 | 같은 브라우저의 기록 사용 | [최근 글](../components/ReadPostList.client.tsx), `loadReadPosts` |
-| 커뮤니티 선택 | `localStorage['isshoo:communities:selected:v1']`; 경로 변경 시 재사용 | 브라우저 내 저장·이벤트 전달 | [헤더](../components/header-client.tsx), `COMM_KEY`; [필터](../lib/communityFilter.ts), `emitCommunities` |
+| 커뮤니티 선택 | `localStorage['isshoo:communities:selected:v1']`; 새로고침과 경로 변경 시 복원 | 헤더와 피드가 브라우저 내 선택 상태 구독 | [헤더](../components/header-client.tsx), [커뮤니티 선택 상태](../lib/communityFilter.ts) |
 | 목록 복귀 위치 | `sessionStorage`; 섹션·글 ID·페이지·이전 URL | 브라우저 탭 세션 범위 | [복귀 상태](../lib/restore-session.ts), `markNavigateToPost`, `readAndClearRestore` |
 | 페이지 캐시 | IndexedDB `isshoo-v1`; manifests/posts/pages 저장, 전역 페이지 LRU 제한 3,000개 | 로컬 캐시이며 사용자 계정 데이터가 아님 | [캐시](../lib/idb-cache.ts), `getManifest`, `readPage`, `writePage` |
 | 카테고리/키워드 화면 옵션 | 현재 사용 중인 피드는 주로 `useState`와 `?range=` 사용 | 옵션 전체가 영구 저장된다고 설명하면 안 됨 | [카테고리 피드](../components/CategoryFeed.client.tsx), `CategoryFeed`; [키워드 피드](../components/KeywordFeed.client.tsx), `KeywordFeed` |

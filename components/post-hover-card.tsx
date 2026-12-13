@@ -90,7 +90,7 @@ export function PostHoverCard({ post }: PostHoverCardProps) {
             />
           </div>
         </div>
-        <div className={cn("mx-auto max-w-[62ch] max-h-40 overflow-y-auto text-[0.95rem] leading-6 text-gray-800 whitespace-pre-line", isLong && 'pr-1')}>{text}</div>
+        <div className={cn("mx-auto max-w-[62ch] max-h-40 overflow-y-auto text-[0.95rem] leading-6 text-popover-foreground whitespace-pre-line", isLong && 'pr-1')}>{text}</div>
       </div>
     );
   }
@@ -107,7 +107,7 @@ export function PostHoverCard({ post }: PostHoverCardProps) {
             allow="autoplay; clipboard-write; encrypted-media; picture-in-picture"
           />
         </div>
-        <div className={cn("mx-auto max-w-[62ch] max-h-40 overflow-y-auto text-[0.95rem] leading-6 text-gray-800 whitespace-pre-line", isLong && 'pr-1')}>{text}</div>
+        <div className={cn("mx-auto max-w-[62ch] max-h-40 overflow-y-auto text-[0.95rem] leading-6 text-popover-foreground whitespace-pre-line", isLong && 'pr-1')}>{text}</div>
       </div>
     );
   }
@@ -127,7 +127,7 @@ export function PostHoverCard({ post }: PostHoverCardProps) {
             style={{ maxHeight: isLong ? '50vh' : '60vh' }}
           />
         </div>
-        <div className={cn("mx-auto max-w-[62ch] max-h-40 overflow-y-auto text-[0.95rem] leading-6 text-gray-800 whitespace-pre-line", isLong && 'pr-1')}>{text}</div>
+        <div className={cn("mx-auto max-w-[62ch] max-h-40 overflow-y-auto text-[0.95rem] leading-6 text-popover-foreground whitespace-pre-line", isLong && 'pr-1')}>{text}</div>
       </div>
     );
   }
@@ -147,7 +147,7 @@ export function PostHoverCard({ post }: PostHoverCardProps) {
           />
         </div>
       )}
-      <div className={cn("mx-auto max-w-[62ch] max-h-40 overflow-y-auto text-[0.95rem] leading-6 text-gray-800 whitespace-pre-line", isLong && 'pr-1')}>{text}</div>
+      <div className={cn("mx-auto max-w-[62ch] max-h-40 overflow-y-auto text-[0.95rem] leading-6 text-popover-foreground whitespace-pre-line", isLong && 'pr-1')}>{text}</div>
     </div>
   );
 }

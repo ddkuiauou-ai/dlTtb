@@ -16,7 +16,7 @@ export function TrendingKeywordList({ keywords }: TrendingKeywordListProps) {
       {keywords.map((item, index) => (
         <Link key={item.keyword} href={getKeywordLink(item.keyword)} passHref>
           <Badge
-            variant={index < 3 ? "default" : "secondary"}
+            variant="secondary"
             className="cursor-pointer hover:opacity-80"
           >
             {index + 1}. {item.keyword}

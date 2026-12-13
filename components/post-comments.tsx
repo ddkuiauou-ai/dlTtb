@@ -9,13 +9,13 @@ export default function PostComments({ comments }: PostCommentsProps) {
             <h2 className="text-lg font-semibold mb-4">댓글</h2>
             <ul className="space-y-4">
                 {comments.map((c) => (
-                    <li key={c.id} className="border rounded p-3 bg-gray-50">
-                        <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
+                    <li key={c.id} className="border rounded p-3 bg-muted">
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
                             <span>{c.author || "익명"}</span>
                             {c.timestamp && <span>· {c.timestamp}</span>}
                             {typeof c.likeCount === "number" && <span>· 추천 {c.likeCount}</span>}
                         </div>
-                        <div className="text-gray-900 whitespace-pre-line">{c.content}</div>
+                        <div className="text-foreground whitespace-pre-line">{c.content}</div>
                     </li>
                 ))}
             </ul>
