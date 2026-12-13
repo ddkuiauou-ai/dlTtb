@@ -22,9 +22,10 @@
  * - MV들은 “최종 랭킹”을 계산하지 않고, 빠르게 읽을 재료를 준비한다.
  * - 가중치/캡/쿨다운 상수를 바꿨다면, 이 헤더 주석도 같이 업데이트할 것.
  */
+import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import { db } from "./db";
 import { normalizeCrawledHtml } from "./html-normalize";
-import { Post } from "./types";
+import type { Post, Range } from "./types";
 import {
   posts,
   postImages,
@@ -368,6 +369,20 @@ const POST_ROTATION_CONSEC_RESET_MINUTES = 20;
 const CLUSTER_ROTATION_MAX_CONSECUTIVE = 3;
 const CLUSTER_ROTATION_COOLDOWN_HOURS = 24;
 const CLUSTER_ROTATION_CONSEC_RESET_MINUTES = 20;
+
+async function recordHomeRotation(
+  range: Range,
+  selections: Array<{ id: string; clusterId?: string; score: number }>,
+) {
+  // 노출 제한은 매번 조회하되, 홈을 사전 생성할 때만 노출 횟수를 갱신한다.
+  if (process.env.NEXT_PHASE !== PHASE_PRODUCTION_BUILD) return;
+
+  const clusters = selections.flatMap(({ clusterId, score }) =>
+    clusterId ? [{ clusterId, score }] : [],
+  );
+  await recordClusterRotation(range, clusters);
+  await recordPostRotation(range, selections);
+}
 
 async function recordClusterRotation(
   range: "3h" | "6h" | "24h" | "1w",
@@ -902,19 +917,9 @@ async function _getMainPagePostsRanked({
 
   // 5) 선택된 게시물에 대한 로테이션 기록
   const selIds = selected.map((r) => r.id);
-  const selMap = await loadClusterMap(selIds);
-  const clusterSelections: Array<{ clusterId: string; score: number }> = [];
-  selIds.forEach((id, index) => {
-    const meta = selMap.get(id);
-    if (!meta?.clusterId) return;
-    clusterSelections.push({
-      clusterId: meta.clusterId,
-      score: selected[index]?.score ?? 0,
-    });
-  });
-
-  await recordClusterRotation(range, clusterSelections);
-  await recordPostRotation(range, selected.map((r) => ({ id: r.id, score: r.score })));
+  await recordHomeRotation(range, selected.map(({ id, score }) => ({
+    id, score, clusterId: cmap.get(id)?.clusterId,
+  })));
 
   // 6) UI에 필요한 전체 데이터 하이드레이션
   try { console.log(`[getMainPagePosts][ranked ${range}] final=${selected.length}`); } catch { }
@@ -1165,16 +1170,7 @@ export async function getClusterTopPosts({
   const ids = picked.map((r) => r.id);
   if (ids.length === 0) return [];
 
-  const clusterSelections = picked
-    .filter((r) => r.clusterId)
-    .map((r) => ({
-      clusterId: r.clusterId!,
-      score: r.score ?? 0,
-    }));
-  const postSelections = picked.map((r) => ({ id: r.id, score: (r as typeof r & { score?: number }).score ?? 0 }));
-
-  await recordClusterRotation(range, clusterSelections);
-  await recordPostRotation(range, postSelections);
+  await recordHomeRotation(range, picked);
 
   const hydrated = await hydratePosts(ids);
   const hmap = new Map(hydrated.map((h) => [h.id, h]));

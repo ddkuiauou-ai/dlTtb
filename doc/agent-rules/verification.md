@@ -18,6 +18,8 @@
 
 ## DB와 생성물
 
+- 개발 DB 연결 확인은 기존 `POSTGRES_*` 설정으로 직접 접속한다. 읽기 전용 트랜잭션에서
+  `SELECT 1`로 연결을 확인하고 앱이 사용하는 테이블을 조회해 읽기 권한을 확인한다.
 - 빌드·홈 조회·통합 시험은 업무 환경 파일과 분리한다. 전용 빈 fixture부터 사용하고 빌드용 데이터는 통합 시험 뒤에 넣는다.
   DB가 없으면 독립 검사를 진행하고 생략한 시험은 통과 수에서 뺀다.
 - [소비 시험](../../scripts/utils/__tests__/feed-consumer.integration.test.ts)은 `HOME_FEED_CONSUMER_FIXTURE=1`과
