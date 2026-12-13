@@ -57,7 +57,7 @@ function StatisticLine({ label, stat, storageKey }: StatisticLineProps) {
 
   return (
     <div className="flex justify-between">
-      <span className="text-gray-600">{label}</span>
+      <span className="text-muted-foreground">{label}</span>
       <span className="font-medium tabular-nums">
         <CountingNumber
           fromNumber={initialValue}

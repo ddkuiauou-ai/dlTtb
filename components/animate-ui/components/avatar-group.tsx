@@ -19,6 +19,7 @@ type AvatarProps = TooltipProps & {
   transition: Transition;
   translate: string | number;
   disableHover?: boolean;
+  childIsFocusable?: boolean;
 };
 
 function AvatarContainer({
@@ -27,6 +28,7 @@ function AvatarContainer({
   transition,
   translate,
   disableHover,
+  childIsFocusable,
   ...props
 }: AvatarProps) {
   return (
@@ -37,7 +39,8 @@ function AvatarContainer({
           initial="initial"
           whileHover={disableHover ? undefined : "hover"}
           whileTap={disableHover ? undefined : "hover"}
-          className="relative"
+          tabIndex={childIsFocusable ? -1 : undefined}
+          className={cn('relative', childIsFocusable && 'scroll-mx-1')}
           style={{ zIndex }}
         >
           <motion.div
@@ -68,6 +71,7 @@ type AvatarGroupProps = Omit<React.ComponentProps<'div'>, 'translate'> & {
   translate?: string | number;
   tooltipProps?: Omit<TooltipProps, 'children'>;
   disableHover?: boolean;
+  childIsFocusable?: boolean;
 };
 
 function AvatarGroup({
@@ -79,6 +83,7 @@ function AvatarGroup({
   translate = '-30%',
   tooltipProps = { side: 'top', sideOffset: 24 },
   disableHover,
+  childIsFocusable,
   ...props
 }: AvatarGroupProps) {
   return (
@@ -98,6 +103,7 @@ function AvatarGroup({
             transition={transition}
             translate={translate}
             disableHover={disableHover}
+            childIsFocusable={childIsFocusable}
             {...tooltipProps}
           >
             {child}

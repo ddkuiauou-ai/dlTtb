@@ -29,7 +29,7 @@ export default function CategoryFeed({
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-semibold text-gray-900">{title}</h2>
+      <h2 className="text-xl font-semibold text-foreground">{title}</h2>
       <PostListProvider postIds={initialPosts.map(p => p.id)}>
         <InfinitePostList
           initialPosts={initialPosts}

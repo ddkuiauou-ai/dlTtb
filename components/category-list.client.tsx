@@ -25,7 +25,7 @@ const categories = [
   { label: "기타", slug: "etc" },
 ];
 
-export function CategoryList() {
+export function CategoryList({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
 
@@ -41,26 +41,29 @@ export function CategoryList() {
 
     // 3. Navigate
     router.push(destination);
+    onNavigate?.();
   };
 
   return (
     <div className="grid grid-cols-4 gap-2">
       {categories.map(({ label, slug, icon }) => {
         const href = `/${slug}`;
-        const isActive = pathname.startsWith(href);
+        const isActive = pathname === href || pathname.startsWith(`${href}/`) || (slug === "all" && pathname === "/");
 
         return (
           <button
             type="button"
             key={slug}
             onClick={() => handleCategoryClick(slug)}
-            className={`flex items-center justify-center p-2 rounded-md transition-colors text-left ${isActive
+            aria-label={icon ? label : undefined}
+            aria-current={isActive ? "page" : undefined}
+            className={`flex min-h-9 items-center justify-center whitespace-nowrap rounded-md px-1 py-1.5 transition-colors ${isActive
               ? "bg-primary text-primary-foreground"
-              : "bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700"
+              : "bg-secondary text-secondary-foreground hover:bg-secondary/75"
               }`}
           >
             {icon ? (
-              <BrandIcon name={icon} useBrandColor className="w-6 h-6" />
+              <BrandIcon name={icon} aria-hidden="true" className="size-5" />
             ) : (
               <span className="font-semibold text-sm">{label}</span>
             )}

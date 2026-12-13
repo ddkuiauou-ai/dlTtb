@@ -120,7 +120,7 @@ export default function CategoryFeed({
       </div>
 
       {isLoading ? (
-        <div className="text-center text-gray-400 py-8">불러오는 중...</div>
+        <div className="text-center text-muted-foreground py-8">불러오는 중...</div>
       ) : dataReady && posts.length > 0 ? (
         <PostGrid
           key={gridKey}
@@ -136,7 +136,7 @@ export default function CategoryFeed({
           readFilter={readFilter}
         />
       ) : (
-        <div className="text-center text-gray-400 py-8">데이터가 없습니다.</div>
+        <div className="text-center text-muted-foreground py-8">데이터가 없습니다.</div>
       )}
     </>
   );

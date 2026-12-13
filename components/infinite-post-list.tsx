@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useCallback, useMemo, useLayoutEffect } fr
 import { useSearchParams } from "next/navigation";
 import { PostCard } from "@/components/post-card";
 import type { Post } from "@/lib/types";
-import { onCommunity, onCommunities } from "@/lib/communityFilter";
+import { useCommunitySelection } from "@/lib/communityFilter";
 import { getManifest as cacheGetManifest, readPage as cacheReadPage, writePage as cacheWritePage } from "@/lib/idb-cache";
 import type { ClientPost } from "@/lib/idb-cache";
 import {
@@ -1234,7 +1234,7 @@ function ListVirtualizedFeed({
 
         {enablePaging && <div ref={loaderRef} aria-label="infinite-loader" className="h-1" />}
         {isFetching && hasMore && (
-          <div className="text-center text-gray-400 py-4">불러오는 중...</div>
+          <div className="text-center text-muted-foreground py-4">불러오는 중...</div>
         )}
         {pagingNotice}
       </div>
@@ -1406,8 +1406,9 @@ export default function InfinitePostList({
   const missingStreakRef = useRef(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [isFetching, setIsFetching] = useState(false);
-  const [activeCommunity, setActiveCommunity] = useState<string>(community ?? "전체");
-  const [activeCommunities, setActiveCommunities] = useState<string[] | null>(null); // null => 전체
+  const selection = useCommunitySelection();
+  const activeCommunity = community || "전체";
+  const activeCommunities = community === undefined ? selection : null;
   const [readPostIds, setReadPostIds] = useState(() => getReadSet());
 
   // Community filtering is view-only; section reset is keyed only by base.
@@ -1645,29 +1646,6 @@ export default function InfinitePostList({
   // Expose minimal navigation API for modal to query sequence and request more
   const navRegistryKey = jsonBase || storageKeyPrefix || "__default__";
   const navApiRef = useRef<FeedNavigationApi | null>(null);
-
-  useEffect(() => {
-    if (community !== undefined) {
-      setActiveCommunity(community || "전체");
-      setActiveCommunities(null);
-      return;
-    }
-    const off1 = onCommunity((v) => {
-      setActiveCommunities(null);
-      setActiveCommunity(v || "전체");
-    });
-    const off2 = onCommunities((ids) => {
-      if (ids && ids.length > 0) {
-        setActiveCommunity(ids.length === 1 ? ids[0] : "전체");
-        setActiveCommunities([...ids]);
-      } else {
-        // null or empty => 전체
-        setActiveCommunity("전체");
-        setActiveCommunities(null);
-      }
-    });
-    return () => { off1(); off2(); };
-  }, [community]);
 
   // No resume/restore or user-interaction gating.
 
@@ -2045,10 +2023,8 @@ export default function InfinitePostList({
   }, []);
 
   // --- Rendering ---
-
-  // --- Rendering ---
   const communityFilteredPosts = useMemo(() => {
-    if (activeCommunities && activeCommunities.length > 0) {
+    if (activeCommunities) {
       const allowed = new Set(activeCommunities);
       return posts.filter((p) => {
         const id = p.communityId || p.community;
@@ -2240,7 +2216,7 @@ export default function InfinitePostList({
       }}>다시 시도</button>
     </div>
   ) : (
-    <div className="col-span-full text-center text-gray-400 py-4">더 이상 글이 없습니다.</div>
+    <div className="col-span-full text-center text-muted-foreground py-4">더 이상 글이 없습니다.</div>
   );
 
   if (layout === 'list') {
@@ -2345,7 +2321,7 @@ export default function InfinitePostList({
         ))}
         {enablePaging && <div ref={loaderRef} aria-label="infinite-loader" className="col-span-full h-1" />}
         {isFetching && hasMore && (
-          <div className="text-center text-gray-400 py-4 col-span-full">불러오는 중...</div>
+          <div className="text-center text-muted-foreground py-4 col-span-full">불러오는 중...</div>
         )}
         {pagingNotice}
       </div>

@@ -83,35 +83,43 @@ export default function PostGrid({
   // Make restoration keys distinct per section/mode/range to avoid bleed across range changes
   const storageKey = `${title} [${defaultSection}|${effectiveRange}]`;
   console.log(`11111 [${defaultSection}|${effectiveRange}] ${title}`)
+  const [, heading, rangeNote] = /^(.*) \(([^()]+)\)$/.exec(displayTitle) ?? ['', displayTitle];
   return (
     <div className="space-y-4">
-      {displayTitle && <h2 className="text-xl font-semibold text-gray-900">{displayTitle}</h2>}
-      <div className="flex items-center gap-2 text-xs text-gray-500">
-        <span>
-          {title.includes("급상승") && "최근 3시간 내 반응 급증 글을 균형 있게 보여줘요."}
-          {title.includes("지금 주목") && `${rangeLabel} 범위에서 주목받는 글을 랭킹으로 보여줘요.`}
-          {title.includes("오늘의 이슈") && "최근 24시간 이슈를 묶음(클러스터)으로 대표 글만 보여줘요."}
-          {title.includes("이번주") && "최근 1주 이슈를 묶음(클러스터)으로 대표 글만 보여줘요."}
-          {title.includes("최신") && `선택한 시간 범위(${rangeLabel}) 내에서 활동도 기반 점수로 정렬된 최신 글이에요. 아래로 더 내리면 계속 이어집니다.`}
-        </span>
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button aria-label="설명" className="inline-flex items-center text-gray-400 hover:text-gray-600">
-                <Info className="h-3.5 w-3.5" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="top">
-              <p>
-                {title.includes("급상승") && "3시간 기준, 사이트 편중을 줄이고 최근성 가중치로 선별합니다."}
-                {title.includes("지금 주목") && `${rangeLabel} 범위에 따라 랭킹이 동적으로 바뀝니다.`}
-                {title.includes("오늘의 이슈") && "유사 이슈는 하나로 묶어 대표 글만 노출합니다."}
-                {title.includes("이번주") && "1주 기준 이슈 묶음의 대표 글을 보여줍니다."}
-                {title.includes("최신") && `무한 스크롤은 현재 선택한 범위(${rangeLabel})의 ‘최신’ 피드를 이어붙입니다. (시간순 정렬이 아닌 활동도 가중 점수 정렬)`}
-              </p>
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+      <div className="space-y-1.5">
+        {heading && (
+          <h2 className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xl font-semibold text-foreground">
+            {heading}
+            {rangeNote && <span className="text-sm font-normal text-muted-foreground">{rangeNote}</span>}
+          </h2>
+        )}
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <span>
+            {title.includes("급상승") && "최근 3시간 내 반응 급증 글을 균형 있게 보여줘요."}
+            {title.includes("지금 주목") && `${rangeLabel} 범위에서 주목받는 글을 랭킹으로 보여줘요.`}
+            {title.includes("오늘의 이슈") && "최근 24시간 이슈를 묶음(클러스터)으로 대표 글만 보여줘요."}
+            {title.includes("이번주") && "최근 1주 이슈를 묶음(클러스터)으로 대표 글만 보여줘요."}
+            {title.includes("최신") && `선택한 시간 범위(${rangeLabel}) 내에서 활동도 기반 점수로 정렬된 최신 글이에요. 아래로 더 내리면 계속 이어집니다.`}
+          </span>
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button aria-label="설명" className="inline-flex items-center text-muted-foreground hover:text-foreground">
+                  <Info className="h-3.5 w-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top">
+                <p>
+                  {title.includes("급상승") && "3시간 기준, 사이트 편중을 줄이고 최근성 가중치로 선별합니다."}
+                  {title.includes("지금 주목") && `${rangeLabel} 범위에 따라 랭킹이 동적으로 바뀝니다.`}
+                  {title.includes("오늘의 이슈") && "유사 이슈는 하나로 묶어 대표 글만 노출합니다."}
+                  {title.includes("이번주") && "1주 기준 이슈 묶음의 대표 글을 보여줍니다."}
+                  {title.includes("최신") && `무한 스크롤은 현재 선택한 범위(${rangeLabel})의 ‘최신’ 피드를 이어붙입니다. (시간순 정렬이 아닌 활동도 가중 점수 정렬)`}
+                </p>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        </div>
       </div>
       {/* 샘플링 조건: 페이징 비활성 + sampleMax 지정됨 */}
       {(!enablePaging && !!sampleMax) ? (

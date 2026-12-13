@@ -1,50 +1,78 @@
-// lib/communityFilter.ts
-export const COMMUNITY_EVENT = "community-filter";
-// v2: support multi-select of communities
-export const COMMUNITY_EVENT_V2 = "community-filter-v2";
+"use client";
 
-export const emitCommunity = (value: string) => {
-    if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent(COMMUNITY_EVENT, { detail: value }));
-    }
-};
+import { useSyncExternalStore } from "react";
 
-export const onCommunity = (handler: (v: string) => void) => {
-    const listener = (e: Event) => {
-        const v = (e as CustomEvent<string>).detail ?? "전체";
-        handler(v);
-    };
-    if (typeof window !== "undefined") {
-        window.addEventListener(COMMUNITY_EVENT, listener as EventListener);
-    }
-    // 해제 함수 반환
-    return () => {
-        if (typeof window !== "undefined") {
-            window.removeEventListener(COMMUNITY_EVENT, listener as EventListener);
-        }
-    };
-};
+export type CommunitySelection = readonly string[] | null;
 
-// Multi-select APIs (null means "전체" / all selected)
-export type CommunitySelection = string[] | null;
+const STORAGE_KEY = "isshoo:communities:selected:v1";
+const listeners = new Set<() => void>();
+let selection: CommunitySelection = null;
+let availableIds: readonly string[] | null = null;
+let storageWriteFailed = false;
 
-export const emitCommunities = (ids: CommunitySelection) => {
-    if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent(COMMUNITY_EVENT_V2, { detail: ids }));
-    }
-};
+function normalizeSelection(value: unknown): CommunitySelection {
+  if (!Array.isArray(value)) return null;
+  const ids = new Set(value.filter((id): id is string => typeof id === "string" && id.length > 0));
+  const next = availableIds ? availableIds.filter(id => ids.has(id)) : [...ids];
+  if (next.length === 0 || next.length === availableIds?.length) return null;
+  return next;
+}
 
-export const onCommunities = (handler: (ids: CommunitySelection) => void) => {
-    const listener = (e: Event) => {
-        const v = (e as CustomEvent<CommunitySelection>).detail ?? null;
-        handler(v);
-    };
-    if (typeof window !== "undefined") {
-        window.addEventListener(COMMUNITY_EVENT_V2, listener as EventListener);
-    }
-    return () => {
-        if (typeof window !== "undefined") {
-            window.removeEventListener(COMMUNITY_EVENT_V2, listener as EventListener);
-        }
-    };
-};
+function publish(next: CommunitySelection) {
+  const previous = selection;
+  if (next === previous) return;
+  if (next && previous && next.length === previous.length && next.every((id, index) => id === previous[index])) return;
+  selection = next;
+  for (const listener of listeners) listener();
+}
+
+function readStoredSelection(): unknown {
+  let raw: string | null;
+  try {
+    raw = window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return selection;
+  }
+  try {
+    return raw === null ? null : JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function restoreCommunitySelection(ids: readonly string[]) {
+  if (typeof window === "undefined") return;
+  availableIds = [...new Set(ids)];
+  // A failed write must not undo the current filter on client navigation.
+  publish(normalizeSelection(storageWriteFailed ? selection : readStoredSelection()));
+}
+
+export function setCommunitySelection(value: CommunitySelection) {
+  if (typeof window === "undefined") return;
+  const next = normalizeSelection(value);
+  try {
+    if (next === null) window.localStorage.removeItem(STORAGE_KEY);
+    else window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    storageWriteFailed = false;
+  } catch {
+    storageWriteFailed = true;
+  }
+  publish(next);
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+function getSnapshot() {
+  return selection;
+}
+
+function getServerSnapshot() {
+  return null;
+}
+
+export function useCommunitySelection(): CommunitySelection {
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}

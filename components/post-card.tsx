@@ -22,6 +22,7 @@ import { useIsMobile } from "./ui/use-mobile";
 import { BrandIcon } from "./brand-icon";
 import { RotatingText } from "@/components/animate-ui/text/rotating";
 import { cn } from "@/lib/utils";
+import { getCommunityName } from "@/lib/community-sites";
 import { markNavigateToPost } from "@/lib/restore-session";
 import { markPostAsRead } from "@/lib/read-marker";
 import {
@@ -663,7 +664,7 @@ const InlinePreviewMedia = React.forwardRef<HTMLDivElement, InlinePreviewMediaPr
           sizes={sizes}
           className={cn(
             baseMediaClasses,
-            "transition-opacity duration-200",
+            "post-thumbnail",
             showThumbnail ? "opacity-100" : "opacity-0 pointer-events-none"
           )}
           priority={priority}
@@ -705,24 +706,6 @@ interface PostCardProps {
   isRead?: boolean;
 }
 
-const communityColors: Record<string, string> = {
-  다모앙: "bg-blue-100 text-blue-800",
-  뽐뿌: "bg-green-100 text-green-800",
-  인벤: "bg-purple-100 text-purple-800",
-  MLBpark: "bg-orange-100 text-orange-800",
-  디씨: "bg-red-100 text-red-800",
-  루리웹: "bg-yellow-100 text-yellow-800",
-  보배드림: "bg-indigo-100 text-indigo-800",
-  펨코: "bg-indigo-100 text-indigo-800",
-  더쿠: "bg-pink-100 text-pink-800",
-  클리앙: "bg-teal-100 text-teal-800",
-  SLR클럽: "bg-cyan-100 text-cyan-800",
-  오유: "bg-lime-100 text-lime-800",
-  "82쿡": "bg-fuchsia-100 text-fuchsia-800",
-  와이고수: "bg-rose-100 text-rose-800",
-  아카라이브: "bg-amber-100 text-amber-800",
-};
-
 export const PostCard = React.memo(
   function PostCard({ postId, layout, page, storageKeyPrefix = "", sectionKey, isNew = false, isPriority = false, isRead = false }: PostCardProps) {
     const { openModal } = useModal();
@@ -743,28 +726,26 @@ export const PostCard = React.memo(
     }
 
     const timeInfo = formatPostTime(post.timeAgo || '');
+    const communityName = getCommunityName(post.communityId || post.community || '', post.communityLabel);
 
     const GridExtras = () => (
       <div className="flex items-center gap-2">
         {typeof post.clusterSize === "number" && post.clusterSize > 1 && (
-          <Badge
-            variant="secondary"
-            className="bg-amber-100 text-amber-800 border-0"
-          >
+          <Badge variant="outline" className="border-0 ring-1 ring-inset ring-border">
             통합 +{post.clusterSize - 1}
           </Badge>
         )}
         {post.hasYouTube && (
           <span title="YouTube 임베드" className="inline-flex items-center">
-            <BrandIcon name="youtube" useBrandColor className="h-3.5 w-3.5" />
+            <BrandIcon name="youtube" className="h-3.5 w-3.5" />
           </span>
         )}
         {post.hoverPlayerKind === 'mp4' && (
-          <Badge variant="secondary" className="bg-gray-100 text-gray-800 border-0">MP4</Badge>
+          <Badge variant="secondary" className="border-0">MP4</Badge>
         )}
         {post.hasX && (
           <span title="X 임베드" className="inline-flex items-center">
-            <BrandIcon name="X" useBrandColor className="h-3.5 w-3.5" />
+            <BrandIcon name="X" className="h-3.5 w-3.5" />
           </span>
         )}
       </div>
@@ -775,35 +756,32 @@ export const PostCard = React.memo(
       return (
         <div className="flex items-center gap-2 shrink-0">
           {isClustered && post.clusterSize && (
-            <Badge variant="secondary" className="bg-amber-100 text-amber-800 border-0">
+            <Badge variant="outline" className="border-0 ring-1 ring-inset ring-border">
               통합 +{post.clusterSize - 1}
             </Badge>
           )}
           {!isClustered && (
             <Badge
               variant="secondary"
-              className={cn(
-                communityColors[post.communityLabel || post.community || ''] || "bg-gray-100 text-gray-800",
-                "hidden @min-[10rem]:inline-flex"
-              )}
+              className="hidden @min-[10rem]:inline-flex"
             >
-              {post.communityLabel || post.community || ''}
+              {communityName}
             </Badge>
           )}
           {post.hasYouTube && (
             <span title="YouTube 임베드" className="hidden @min-[10rem]:inline-flex items-center">
-              <BrandIcon name="youtube" useBrandColor className="h-3.5 w-3.5" />
+              <BrandIcon name="youtube" className="h-3.5 w-3.5" />
             </span>
           )}
           {post.hasX && (
             <span title="X 임베드" className="hidden @min-[10rem]:inline-flex items-center">
-              <BrandIcon name="X" useBrandColor className="h-3.5 w-3.5" />
+              <BrandIcon name="X" className="h-3.5 w-3.5" />
             </span>
           )}
           {post.hoverPlayerKind === 'mp4' && (
             <Badge
               variant="secondary"
-              className="hidden md:@min-[12rem]:inline-flex bg-gray-100 text-gray-800 border-0"
+              className="hidden md:@min-[12rem]:inline-flex border-0"
             >
               MP4
             </Badge>
@@ -838,14 +816,14 @@ export const PostCard = React.memo(
               <div className="flex flex-col justify-between h-full">
                 <h3
                   title={post.title}
-                  className="post-title font-semibold text-gray-900 overflow-hidden mb-2"
+                  className="post-title font-semibold text-foreground overflow-hidden mb-2"
                 >
                   {<TitleRotator title={post.title} className="align-middle" />}
                 </h3>
                 <div className="@container flex items-center justify-between w-full">
                   <Badges />
                   <TooltipProvider>
-                    <div className="flex items-center gap-3 text-sm text-gray-500">
+                    <div className="flex items-center gap-3 text-sm text-muted-foreground">
                       <div className="flex items-center gap-1"><Eye className="h-3 w-3" />
                         <Tooltip>
                           <TooltipTrigger asChild>
@@ -901,7 +879,7 @@ export const PostCard = React.memo(
                   alt=""
                   width={300}
                   height={160}
-                  className="w-full aspect-[3/2] object-cover rounded-lg"
+                  className="post-thumbnail w-full aspect-[3/2] object-cover rounded-lg"
                   priority={isPriority}
                   referrerPolicy="no-referrer"
                 />
@@ -909,20 +887,17 @@ export const PostCard = React.memo(
               <div className="space-y-2 min-h-[72px] md:min-h-[92px]">
                 <h3
                   title={post.title}
-                  className="post-title font-semibold text-gray-900 overflow-hidden"
+                  className="post-title font-semibold text-foreground overflow-hidden"
                 >
                   {<TitleRotator title={post.title} className="align-middle" />}
                 </h3>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <Badge
-                    variant="secondary"
-                    className={communityColors[post.communityLabel || post.community] || "bg-gray-100 text-gray-800"}
-                  >
-                    {post.communityLabel || post.community}
+                  <Badge variant="secondary">
+                    {communityName}
                   </Badge>
                   <GridExtras />
                 </div>
-                <div className="flex items-center justify-between text-gray-500 pt-1">
+                <div className="flex items-center justify-between text-muted-foreground pt-1">
                   <div className="flex items-center gap-3 text-sm">
                     <div className="flex items-center gap-1"><Eye className="h-4 w-4" /><span>{post.viewCount.toLocaleString()}</span></div>
                     <div className="flex items-center gap-1"><MessageCircle className="h-4 w-4" /><span>{post.comments.toLocaleString()}</span></div>
@@ -951,13 +926,13 @@ export const PostCard = React.memo(
             </div>
             <div className="flex-1 min-w-0 p-3 md:p-4">
               <div className="flex flex-col justify-between h-full">
-                <h3 title={post.title} className="post-title font-semibold text-gray-900 overflow-hidden mb-2">
+                <h3 title={post.title} className="post-title font-semibold text-foreground overflow-hidden mb-2">
                   {<TitleRotator title={post.title} className="align-middle" />}
                 </h3>
                 <div className="@container flex items-center justify-between w-full">
                   <Badges />
                   <TooltipProvider>
-                    <div className="flex items-center gap-3 text-sm text-gray-500">
+                    <div className="flex items-center gap-3 text-sm text-muted-foreground">
                       <div className="flex items-center gap-1"><Eye className="h-3 w-3" />
                         <Tooltip>
                           <TooltipTrigger asChild>
@@ -1001,19 +976,16 @@ export const PostCard = React.memo(
                 />
               </div>
               <div className="space-y-2 min-h-[72px] md:min-h-[92px]">
-                <h3 title={post.title} className="post-title font-semibold text-gray-900 overflow-hidden">
+                <h3 title={post.title} className="post-title font-semibold text-foreground overflow-hidden">
                   {<TitleRotator title={post.title} className="align-middle" />}
                 </h3>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <Badge
-                    variant="secondary"
-                    className={communityColors[post.communityLabel || post.community] || "bg-gray-100 text-gray-800"}
-                  >
-                    {post.communityLabel || post.community}
+                  <Badge variant="secondary">
+                    {communityName}
                   </Badge>
                   <GridExtras />
                 </div>
-                <div className="flex items-center justify-between text-gray-500 pt-1">
+                <div className="flex items-center justify-between text-muted-foreground pt-1">
                   <div className="flex items-center gap-3 text-sm">
                     <div className="flex items-center gap-1"><Eye className="h-4 w-4" /><span>{post.viewCount.toLocaleString()}</span></div>
                     <div className="flex items-center gap-1"><MessageCircle className="h-4 w-4" /><span>{post.comments.toLocaleString()}</span></div>
@@ -1050,7 +1022,7 @@ export const PostCard = React.memo(
             id={`post-${post.id}`}
             href={`/posts/${post.id}`}
             prefetch={!isMobile}
-            className={cn(`block ${isNew ? 'fade-in' : ''}`, isRead && 'is-read')}
+            className={cn("post-thumbnail-link block rounded-lg", isNew && "fade-in", isRead && "is-read")}
             data-read={isRead ? '1' : undefined}
             onClick={handleClick}
           >
@@ -1065,7 +1037,7 @@ export const PostCard = React.memo(
             href={post.url}
             target="_blank"
             rel="noopener noreferrer"
-            className={cn(`block ${isNew ? 'fade-in' : ''}`, isRead && 'is-read')}
+            className={cn("post-thumbnail-link block rounded-lg", isNew && "fade-in", isRead && "is-read")}
             data-read={isRead ? '1' : undefined}
             onClick={() => markPostAsRead({ id: post.id, title: post.title, url: post.url })}
           >

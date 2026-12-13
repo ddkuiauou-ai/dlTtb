@@ -11,15 +11,15 @@
   --color-cyan-800: #155e75;
   --color-fuchsia-100: #fae8ff;
   --color-fuchsia-800: #86198f;
-  --color-gray-100: #f3f4f6;
-  --color-gray-200: #e5e7eb;
-  --color-gray-400: #9ca3af;
-  --color-gray-50: #f9fafb;
-  --color-gray-500: #6b7280;
-  --color-gray-600: #4b5563;
-  --color-gray-700: #374151;
-  --color-gray-800: #1f2937;
-  --color-gray-900: #111827;
+  --color-gray-100: #f4f4f4;
+  --color-gray-200: #e7e7e7;
+  --color-gray-400: #a2a2a2;
+  --color-gray-50: #fafafa;
+  --color-gray-500: #727272;
+  --color-gray-600: #545454;
+  --color-gray-700: #414141;
+  --color-gray-800: #282828;
+  --color-gray-900: #181818;
   --color-green-100: #dcfce7;
   --color-green-800: #166534;
   --color-indigo-100: #e0e7ff;
@@ -65,7 +65,7 @@
 
   input::placeholder,
   textarea::placeholder {
-    color: var(--color-gray-400);
+    color: hsl(var(--muted-foreground));
   }
 
   button,

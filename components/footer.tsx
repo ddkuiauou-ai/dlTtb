@@ -2,21 +2,21 @@ import Link from "next/link"
 
 export function Footer() {
   return (
-    <footer className="bg-gray-100 border-t mt-12">
+    <footer className="mt-12 border-t bg-muted text-muted-foreground">
       <div className="container mx-auto px-4 py-8">
         <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-          <div className="text-sm text-gray-600">© 2024 Isshoo. 한국 인기 커뮤니티 이슈 모음 서비스</div>
-          <div className="flex gap-6 text-sm">
-            <Link href="/terms" className="text-gray-600 hover:text-gray-900">
+          <div className="text-sm">© 2024 모봄</div>
+          <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-sm sm:gap-x-6">
+            <Link href="/terms" className="hover:text-foreground">
               이용약관
             </Link>
-            <Link href="/privacy" className="text-gray-600 hover:text-gray-900">
+            <Link href="/privacy" className="hover:text-foreground">
               개인정보처리방침
             </Link>
-            <Link href="/contact" className="text-gray-600 hover:text-gray-900">
+            <Link href="/contact" className="hover:text-foreground">
               문의하기
             </Link>
-            <Link href="/about" className="text-gray-600 hover:text-gray-900">
+            <Link href="/about" className="hover:text-foreground">
               서비스 소개
             </Link>
           </div>
