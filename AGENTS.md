@@ -9,7 +9,8 @@ IS는 여러 한국 커뮤니티의 인기 글과 이슈를 탐색하고 읽는 
 
 - 작업 경로와 성공 조건을 먼저 정하고 **아래 표에서 해당 Rules와 Learnings를 읽은 뒤** 수정한다.
   화면과 데이터처럼 여러 영역에 걸치면 관련 행을 함께 적용한다.
-- 개발 홈 조회와 정적 빌드도 노출 기록을 쓸 수 있다. 테스트는 격리된 fixture를 쓴다.
+- 개발 DB 연결과 읽기 확인은 기존 `POSTGRES_*` 설정으로 직접 접속해 읽기 전용 SQL로 한다.
+- 개발 홈은 기존 노출 제한만 적용하고, Next.js가 홈을 빌드할 때만 노출을 기록한다. 쓰기가 발생할 수 있는 검증은 격리된 fixture를 쓴다.
   실제 DB 쓰기·마이그레이션·외부 게시를 로컬 검증에 섞지 않는다.
 - 자격증명과 `.env*` 값을 문서·로그·커밋에 남기지 않는다.
   `NEXT_PUBLIC_*`과 `public/data`는 브라우저에 공개된다. 사용자별 상태를 공유 캐시에 넣지 않는다.
@@ -54,12 +55,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 [package.json](package.json)의 scripts와 engines, [.nvmrc](.nvmrc)를 확인한다.
 Node는 `>=24.19.0 <25`다. 로컬 명령은 저장소 루트에서 `bun run <스크립트>`로 실행한다.
-설치와 CI는 여전히 pnpm 12.9.1이다. 설치가 필요할 때만 `pnpm install --frozen-lockfile`을 쓴다.
-잠금 파일·[패치 등록](pnpm-workspace.yaml)·중첩 pnpm 명령을 보존하고 도구를 임의로 설치하지 않는다.
+로컬 설치는 `bun install --frozen-lockfile --no-save`, 설치된 패키지의 CLI는 `bunx --no-install`을 쓴다.
+CI는 pnpm 12.9.1을 쓰므로 [잠금 파일](pnpm-lock.yaml)과 [패치 등록](pnpm-workspace.yaml)을 보존한다.
 
 | 작업 | 명령과 판정 기준 |
 | --- | --- |
-| 개발 | `bun run dev`는 모든 인터페이스의 5005 포트에 바인딩한다. 로컬 전용은 `pnpm exec next dev -H 127.0.0.1 -p 5005`를 쓴다. |
+| 개발 | `bun run dev`는 모든 인터페이스의 5005 포트에 바인딩한다. 로컬 전용은 `bunx --no-install next dev -H 127.0.0.1 -p 5005`를 쓴다. |
 | 로컬 빌드 실행 | 기존 Next 빌드는 `bun run start`로 실행한다. Workers 검증은 아래 빌드 절차를 따른다. |
 | 코드 검사 | `bun run typecheck`, `bun run lint`, `bun run test` 중 변경에 맞게 선택한다. 테스트는 기존 Node test + tsx로 실행한다. |
 | 화면 | `bun run test:browser`와 실제 브라우저에서 관련 화면·상호작용을 확인한다. |

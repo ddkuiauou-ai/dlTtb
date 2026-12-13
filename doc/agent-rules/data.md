@@ -33,7 +33,8 @@
   관측 부족과 측정값 0, 정상 빈 결과와 DB 접속·권한 오류를 구분한다.
 - [홈 순서](../../app/(feed)/page.tsx)의 급상승 → 지금 주목 → 오늘의 이슈 → 이번주 → 최신을 따라
   실제 표시한 ID, 사이트 상한, 삭제·노출 억제 조건을 점검한다. 상단 네 영역은 후속 JSON으로 채우지 않는다.
-  ranked·이슈 쿼리는 `post_rotation`·`cluster_rotation`에 쓸 수 있다. 홈 JSON 생성기는 이 기록을 호출하지 않는다.
+  ranked·이슈 쿼리는 개발 중에도 기존 노출 제한을 적용한다. `post_rotation`·`cluster_rotation`은
+  Next.js가 홈을 사전 생성하는 `PHASE_PRODUCTION_BUILD`에서만 갱신한다. 홈 JSON 생성기는 노출을 기록하지 않는다.
 
 ## 게시와 확인
 
