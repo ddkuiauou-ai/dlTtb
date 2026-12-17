@@ -67,5 +67,6 @@ test("anchor preservation prefers the same ID and then its closest surviving nei
   assert.equal(findSurvivingFeedAnchor(["a", "b", "c", "d"], new Set(["b", "d"]), "b"), "b");
   assert.equal(findSurvivingFeedAnchor(["a", "b", "c", "d"], new Set(["a", "d"]), "c"), "d");
   assert.equal(findSurvivingFeedAnchor(["a", "b", "c"], new Set(["a"]), "c"), "a");
+  assert.equal(findSurvivingFeedAnchor(["a", "b"], new Map([["c", 0], ["d", 1]]), "a"), "c");
   assert.equal(findSurvivingFeedAnchor(["a"], new Set(), "a"), null);
 });

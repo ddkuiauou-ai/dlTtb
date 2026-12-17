@@ -2,12 +2,14 @@
 
 import { useRouter, usePathname } from "next/navigation";
 import { getScopedRange } from "@/lib/feed-prefs";
+import { ALL_RANGES } from "@/lib/types";
 import { BrandIcon } from "./brand-icon";
 import { brands } from "@/lib/brands";
 
 const categories = [
   { label: "전체", slug: "all" },
   { label: "유머", slug: "humor" },
+  { label: "감동", slug: "moving" },
   { label: "동영상", slug: "video" },
   { label: "유튜브", slug: "youtube", icon: "youtube" as keyof typeof brands },
   { label: "정보", slug: "info" },
@@ -25,27 +27,21 @@ const categories = [
   { label: "기타", slug: "etc" },
 ];
 
-export function CategoryList({ onNavigate }: { onNavigate?: () => void }) {
+export function CategoryList({ onNavigate, compact = false }: { onNavigate?: () => void; compact?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
 
   const handleCategoryClick = (slug: string) => {
-    // Set a global timestamp to signal that a navigation is in progress.
     (window as Window & { lastNavigationTime?: number }).lastNavigationTime = Date.now();
-
-    // 1. Get the stored range for this category, defaulting to 24h
-    const range = getScopedRange('category', slug, '24h');
-
-    // 2. Construct the destination URL
-    const destination = range === '24h' ? `/${slug}` : `/${slug}/${range}`;
-
-    // 3. Navigate
+    const path = slug === "all" ? "/" : `/${slug}/`;
+    const range = slug === "all" ? "24h" : getScopedRange("category", slug);
+    const destination = range !== "24h" && ALL_RANGES.includes(range) ? `${path}?range=${range}` : path;
     router.push(destination);
     onNavigate?.();
   };
 
   return (
-    <div className="grid grid-cols-4 gap-2">
+    <div className={compact ? "grid grid-cols-3 gap-1" : "grid grid-cols-4 gap-2"}>
       {categories.map(({ label, slug, icon }) => {
         const href = `/${slug}`;
         const isActive = pathname === href || pathname.startsWith(`${href}/`) || (slug === "all" && pathname === "/");
@@ -59,13 +55,13 @@ export function CategoryList({ onNavigate }: { onNavigate?: () => void }) {
             aria-current={isActive ? "page" : undefined}
             className={`flex min-h-9 items-center justify-center whitespace-nowrap rounded-md px-1 py-1.5 transition-colors ${isActive
               ? "bg-primary text-primary-foreground"
-              : "bg-secondary text-secondary-foreground hover:bg-secondary/75"
+              : compact ? "text-muted-foreground hover:bg-secondary hover:text-foreground" : "bg-secondary text-secondary-foreground hover:bg-secondary/75"
               }`}
           >
             {icon ? (
               <BrandIcon name={icon} aria-hidden="true" className="size-5" />
             ) : (
-              <span className="font-semibold text-sm">{label}</span>
+              <span className={compact ? "text-xs font-medium" : "text-sm font-semibold"}>{label}</span>
             )}
           </button>
         );

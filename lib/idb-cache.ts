@@ -26,6 +26,7 @@ export type ClientPost = {
   clusterId?: string;
   clusterSize?: number;
   hasYouTube?: boolean;
+  hasVideo?: boolean;
   hasX?: boolean;
 };
 
@@ -82,9 +83,9 @@ function deriveManifestRoot(base: string): { manifestUrl: string; manifestKey: s
   return { manifestUrl: `${root}/manifest.json`, manifestKey: root };
 }
 
-export async function getManifest(base: string): Promise<Manifest | null> {
+export async function getManifest(base: string, { allowCached = true }: { allowCached?: boolean } = {}): Promise<Manifest | null> {
   if (!base) return null;
-  const dbPromise = openDB().catch(() => null);
+  const fallbackDB = allowCached ? openDB().catch(() => null) : null;
   const { manifestUrl, manifestKey } = deriveManifestRoot(base);
 
   // Try network first to learn freshest generatedAt; fallback to cache
@@ -93,7 +94,7 @@ export async function getManifest(base: string): Promise<Manifest | null> {
     if (res.ok) {
       const m = (await res.json()) as Manifest;
       // Storage is optional; denial or a blocked IDB connection must not delay the network result.
-      void dbPromise.then(db => {
+      void (fallbackDB ?? openDB().catch(() => null)).then(db => {
         if (!db) return;
         try {
           const t = tx(db, 'readwrite', STORE_MANIFESTS);
@@ -104,7 +105,7 @@ export async function getManifest(base: string): Promise<Manifest | null> {
     }
   } catch { /* ignore */ }
 
-  const db = await dbPromise;
+  const db = await fallbackDB;
   if (!db) return null;
   return new Promise((resolve) => {
     try {
@@ -157,24 +158,24 @@ export async function writePage(base: string, page: number, version: string, ite
 }
 
 async function prunePagesLRU(db: IDBDatabase): Promise<void> {
-  // Simple global LRU by lastAccess across all pages
-  await new Promise<void>((resolve) => {
+  await new Promise<void>(resolve => {
     const t = tx(db, 'readwrite', STORE_PAGES);
     const store = t.objectStore(STORE_PAGES);
-    const req = store.getAll();
-    req.onsuccess = () => {
-      const items = (req.result as PageEntry[]) || [];
-      if (items.length <= LRU_LIMIT_PAGES) { resolve(); return; }
-      const over = items.length - LRU_LIMIT_PAGES;
-      // sort by lastAccess asc
-      items.sort((a, b) => (a.lastAccess || 0) - (b.lastAccess || 0));
-      for (let i = 0; i < over; i++) {
-        const k = `${items[i].base}|${items[i].page}`;
-        store.delete(k);
-      }
-      resolve();
+    const count = store.count();
+    count.onsuccess = () => {
+      if (count.result <= LRU_LIMIT_PAGES) return;
+      const req = store.getAll();
+      req.onsuccess = () => {
+        const items = req.result as PageEntry[];
+        items.sort((a, b) => (a.lastAccess || 0) - (b.lastAccess || 0));
+        for (const { base, page } of items.slice(0, count.result - LRU_LIMIT_PAGES)) {
+          store.delete(`${base}|${page}`);
+        }
+      };
     };
-    req.onerror = () => resolve();
+    t.oncomplete = () => resolve();
+    t.onerror = () => resolve();
+    t.onabort = () => resolve();
   });
 }
 

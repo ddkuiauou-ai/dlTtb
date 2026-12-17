@@ -10,7 +10,9 @@
   요청 검증·권한 확인·렌더링·캐시는 웹의 책임이다. 백그라운드 수집·재시도를 요청 처리에 넣지 않는다.
 - [홈](../../app/(feed)/page.tsx)의 첫 목록은 서버 쿼리와 상단 샘플로 정한다.
   개발 요청과 배포용 사전 생성을 구분한다. Workers는 빌드 때 만든 HTML/RSC를 읽기 전용 자산으로 제공한다.
+  오늘의 이슈와 이번 주의 관련 글 메타데이터는 홈의 초기 HTML/RSC와 함께 전달한다. 공유 자산과 캐시에는 모든 방문자에게 공개 가능한 목록을 담고, 각 사용자의 커뮤니티 선택은 브라우저에서 적용한다.
   `trailingSlash`, `cacheComponents: false`, `pg-cloudflare` 외부 패키지 설정을 보존한다.
+- 로컬 준운영 미리보기에서는 [목록 API](../../app/api/preview-feed/[section]/[range]/[file]/route.ts)가 후속 페이지와 시간 필터를 처리한다. 지정된 준운영 범위만 읽고 목록 세대를 검증하며 공개 빌드나 타 호스트의 직접 조회는 거부한다.
 - [카테고리](../../app/[category]/page.tsx), [키워드](../../app/keywords/[keyword]/page.tsx),
   [직접 상세](../../app/(feed)/posts/[id]/page.tsx)는 `generateStaticParams`, `dynamicParams = false`,
   `revalidate = false`를 따른다. 미생성 경로는 404다. 상세 HTML은 현재 ID 목록 앞 100개에 한정된다.
@@ -21,7 +23,10 @@
 
 ## 파일 응답과 예외
 
-- [모달](../../components/post-viewer-modal.tsx)은 같은 출처의 `/data/posts/v1/{id}.json`을 읽는다.
+- 로컬 개발에서 준운영 미리보기 키를 지정하면 [Next 설정](../../next.config.mjs)이 상세 JSON을 정적 파일보다 먼저 [미리보기 경로](../../app/api/preview-post/[id]/route.ts)로 연결한다. 같은 버전의 선택 범위와 삭제 여부를 읽기 전용 트랜잭션으로 확인한다. 응답은 공유 캐시에 저장하지 않는다. 배포용 빌드와 미리보기를 끈 환경은 기존 정적 파일을 유지한다.
+
+- [모달](../../components/post-viewer-modal.tsx)과 [홈 읽기 화면](../../app/(feed)/read/page.tsx)은 같은 출처의 `/data/posts/v1/{id}.json`을 읽는다.
+  `/read/`는 정적 페이지이며 글 ID는 클라이언트에서 검증한다. 홈 이슈의 관련 글 목록을 여는 동작은 초기 데이터를 사용한다. 항목을 눌러 상세를 열 때 기존 상세 JSON과 원문 대체 경로를 사용한다.
   검색 인덱스는 `/data/search-index.json`이다. 두 경로와 목록 JSON은 정적 파일 계약이다.
   해시 자산의 장기 캐시를 JSON이나 manifest에 복사하지 않는다.
 - 목록에서는 [홈 JSON 계약](../HOME_FEED_JSON_CONTRACT.md)을 따른다. 캐시는 base·페이지·세대별 원본 배열을 보존한다.

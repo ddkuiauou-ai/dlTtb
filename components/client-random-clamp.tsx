@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import InfinitePostList from "@/components/infinite-post-list";
+import InfinitePostList, { COMPACT_FEED_TWO_COLUMN_WIDTH } from "@/components/infinite-post-list";
 import { PostListProvider } from "@/context/post-list-context";
+import { useCommunitySelection } from "@/lib/communityFilter";
 import type { Post } from "@/lib/types";
 
 function SkeletonCard() {
@@ -49,9 +50,11 @@ export default function ClientRandomClamp({
     storageKeyPrefix,
     seedIntervalMs = 120000,
     rows = 1,
+    singleColumnRows = rows,
     randomizeOnEachMount = false,
     initialSampled,
     initialSeed,
+    compact = false,
 }: {
     items: Post[];
     sampleMax: number;
@@ -61,6 +64,7 @@ export default function ClientRandomClamp({
     storageKeyPrefix: string;
     seedIntervalMs?: number;
     rows?: number; // 최대 표시 줄 수 (그리드 컬럼 수 * rows 만큼 표시)
+    singleColumnRows?: number;
     /**
      * true이면 컴포넌트가 마운트될 때마다 새로운 랜덤 샘플을 선택합니다.
      * (페이지 새로고침마다 구성이 달라짐)
@@ -68,10 +72,12 @@ export default function ClientRandomClamp({
     randomizeOnEachMount?: boolean;
     initialSampled?: Post[];
     initialSeed?: number;
+    compact?: boolean;
 }) {
     const measureRef = useRef<HTMLDivElement | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
     const [measuredCols, setMeasuredCols] = useState(0);
+    const selection = useCommunitySelection();
 
     const [cols, setCols] = useState(1);
     const [isXl, setIsXl] = useState<boolean>(() => {
@@ -99,6 +105,11 @@ export default function ClientRandomClamp({
         }
         return pickRandom(items, sampleMax, seed);
     }, [initialSampled, items, sampleMax, seed]);
+    const availableSample = useMemo(() => {
+        if (!compact || !selection || community) return sampled;
+        const allowed = new Set(selection);
+        return sampled.filter((post) => allowed.has(post.communityId || post.community || ''));
+    }, [community, compact, sampled, selection]);
 
     // 🔍 디버깅용 로그
     useEffect(() => {
@@ -145,12 +156,18 @@ export default function ClientRandomClamp({
 
     // 컨테이너 실측 기반으로 컬럼 계산 (브레이크 전/후 구간 안정)
     useEffect(() => {
-        const el = containerRef.current;
-        if (!el) return;
+        const container = containerRef.current;
+        if (!container) return;
+        // Empty sections can be hidden while their enclosing feed remains measurable.
+        const el = (compact && container.closest<HTMLElement>('[data-compact-home-feed]')) || container;
         let raf = 0;
         const compute = () => {
             try {
                 const w = el.clientWidth || 0;
+                if (compact) {
+                    if (w > 0) setCols(w >= COMPACT_FEED_TWO_COLUMN_WIDTH ? 2 : 1);
+                    return;
+                }
                 const GAP = 16; // gap-4
                 const MIN_ITEM = 22 * 16; // 22rem
                 let c = Math.max(1, Math.floor((w + GAP) / (MIN_ITEM + GAP)));
@@ -164,7 +181,7 @@ export default function ClientRandomClamp({
         ro.observe(el);
         compute();
         return () => { ro.disconnect(); if (raf) cancelAnimationFrame(raf); };
-    }, [isXl]);
+    }, [compact, isXl]);
 
     // 실제 컬럼 수: 컨테이너 측정 우선, 없으면 보조 측정/보고치 사용
     const readyCols = cols || measuredCols;
@@ -181,8 +198,24 @@ export default function ClientRandomClamp({
         return () => { try { mql.removeEventListener('change', handler); } catch { (mql as MediaQueryList).removeListener(handler); } };
     }, []);
 
+    const rowLimit = finalCols === 1 ? singleColumnRows : rows;
+    const displayCount = Math.min(sampleMax, Math.max(1, rowLimit) * finalCols);
+    const toShow = useMemo(() => availableSample.slice(0, displayCount), [availableSample, displayCount]);
+
     // 아직 마운트 전이거나 컬럼 수를 모르기 전엔, 얇은 스켈레톤 렌더
     if (!mounted || !finalCols) {
+        if (compact) {
+            return (
+                <div ref={containerRef} aria-hidden="true" className="grid grid-cols-1 gap-px overflow-clip rounded-lg border border-border bg-border @min-[520px]/feed:grid-cols-2">
+                    {Array.from({ length: Math.min(sampleMax, Math.max(singleColumnRows, rows * 2), sampled.length) }).map((_, i) => (
+                        <div key={i} className={`h-[62px] space-y-2 bg-card p-3 ${i >= singleColumnRows ? 'hidden @min-[520px]/feed:block' : ''} ${i >= rows * 2 ? '@min-[520px]/feed:hidden' : ''}`}>
+                            <div className="h-3 w-3/4 rounded-sm bg-secondary" />
+                            <div className="h-2.5 w-1/3 rounded-sm bg-secondary" />
+                        </div>
+                    ))}
+                </div>
+            );
+        }
         return (
             <div ref={containerRef} className="relative">
                 {/* 동일한 템플릿으로 컬럼 수를 측정하는 보조 그리드 (보이지 않게) */}
@@ -205,9 +238,6 @@ export default function ClientRandomClamp({
     }
 
     // 컬럼이 파악되면, (컬럼 수 * rows)만큼 샘플링된 카드로 교체 렌더
-    const displayCount = Math.min(sampleMax, Math.max(1, rows) * finalCols);
-    const toShow = sampled.slice(0, displayCount);
-
     return (
         <div ref={containerRef} className="relative">
             <PostListProvider postIds={toShow.map(p => p.id)}>
@@ -219,8 +249,9 @@ export default function ClientRandomClamp({
                     jsonBase={jsonBase}
                     enablePaging={false}
                     storageKeyPrefix={storageKeyPrefix}
-                    onColsChange={(n) => setCols((prev) => (prev === n ? prev : n))}
+                    onColsChange={compact ? undefined : (n) => setCols((prev) => (prev === n ? prev : n))}
                     gridColumnsOverride={finalCols}
+                    compact={compact}
                 />
             </PostListProvider>
         </div>

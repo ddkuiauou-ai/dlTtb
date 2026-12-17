@@ -15,6 +15,7 @@ export function useFeedScrollMargin(
   mode: number | 'auto',
   restoringRef: MutableRefObject<boolean>,
   layoutAnchoringRef: MutableRefObject<boolean>,
+  pendingScrollRef: MutableRefObject<(() => void) | null>,
 ) {
   const [position, setPosition] = useState({ margin: typeof mode === 'number' ? mode : 0, ready: false });
   const positionRef = useRef(position);
@@ -94,6 +95,7 @@ export function useFeedScrollMargin(
     const onUserIntent = (event: Event) => {
       if (event instanceof KeyboardEvent && !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) return;
       userIntentRef.current += 1;
+      pendingScrollRef.current?.();
     };
     observeLayout();
     measure();
@@ -122,7 +124,7 @@ export function useFeedScrollMargin(
       document.removeEventListener('load', scheduleMeasure, true);
       document.fonts?.removeEventListener('loadingdone', scheduleMeasure);
     };
-  }, [captureAnchor, layoutAnchoringRef, mode, restoringRef, rootRef]);
+  }, [captureAnchor, layoutAnchoringRef, mode, pendingScrollRef, restoringRef, rootRef]);
 
   return { ...position, anchorRef, userIntentRef, captureAnchor };
 }

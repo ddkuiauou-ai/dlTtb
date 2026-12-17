@@ -2,10 +2,13 @@
 import * as React from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { MessageCircle, ThumbsUp, Clock, Eye } from "lucide-react";
-import { Show } from "@clerk/react";
+import { ArrowUpRight, MessageCircle, ThumbsUp, Clock, Eye } from "lucide-react";
+import { Show, useAuth } from "@clerk/react";
+import { Portal as TooltipPortal } from "@radix-ui/react-tooltip";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Tooltip,
   TooltipContent,
@@ -18,11 +21,15 @@ import {
   HoverCardContent,
 } from "@/components/animate-ui/radix/hover-card";
 import { PostHoverCard } from "./post-hover-card";
+import { RelatedIssuePosts } from "./related-issue-posts";
 import { useIsMobile } from "./ui/use-mobile";
 import { BrandIcon } from "./brand-icon";
 import { RotatingText } from "@/components/animate-ui/text/rotating";
 import { cn } from "@/lib/utils";
 import { getCommunityName } from "@/lib/community-sites";
+import { beginHomeReaderVisit, getHomeReaderHref, getHomeReaderHttpUrl, getHomeReaderImageUrl } from "@/lib/home-reader";
+import { prefetchHomeReader, startHomeReaderNavigation } from "@/lib/home-reader-data";
+import { startReaderTiming } from "@/lib/home-reader-timing";
 import { markNavigateToPost } from "@/lib/restore-session";
 import { markPostAsRead } from "@/lib/read-marker";
 import {
@@ -33,6 +40,7 @@ import {
 import { useModal } from "@/context/modal-context";
 import { usePostList } from "@/context/post-list-context";
 import { usePostCache } from "@/context/post-cache-context";
+import { useCommunityShortName } from "@/context/community-display-names";
 import type { Post } from "@/lib/types";
 
 // Compact time for list layout (ko-KR locale strings like "2025년 8월 24일 오후 06:52")
@@ -353,6 +361,10 @@ interface InlinePreviewMediaProps {
   onActivationChange?: (reason: PreviewActivationReason, active: boolean) => void;
 }
 
+function canPlayInline(post: Post) {
+  return post.hoverPlayerKind === "mp4" && !post.hasYouTube && !post.hasX && Boolean(post.hoverPlayerUrl);
+}
+
 const InlinePreviewMedia = React.forwardRef<HTMLDivElement, InlinePreviewMediaProps>(
   ({
     post,
@@ -377,14 +389,7 @@ const InlinePreviewMedia = React.forwardRef<HTMLDivElement, InlinePreviewMediaPr
     const pendingCommandRef = React.useRef<"play" | "pause" | null>(null);
     const lastPostedCommandRef = React.useRef<"play" | "pause" | null>(null);
 
-    const enablePreview = React.useMemo(
-      () =>
-        post.hoverPlayerKind === "mp4" &&
-        !post.hasYouTube &&
-        !post.hasX &&
-        Boolean(post.hoverPlayerUrl),
-      [post.hasX, post.hasYouTube, post.hoverPlayerKind, post.hoverPlayerUrl]
-    );
+    const enablePreview = canPlayInline(post);
 
     const setRefs = React.useCallback(
       (node: HTMLDivElement | null) => {
@@ -644,7 +649,6 @@ const InlinePreviewMedia = React.forwardRef<HTMLDivElement, InlinePreviewMediaPr
       "absolute inset-0 w-full h-full object-cover",
       mediaClassName
     );
-
     return (
       <div
         ref={setRefs}
@@ -667,7 +671,7 @@ const InlinePreviewMedia = React.forwardRef<HTMLDivElement, InlinePreviewMediaPr
             "post-thumbnail",
             showThumbnail ? "opacity-100" : "opacity-0 pointer-events-none"
           )}
-          priority={priority}
+          preload={priority}
           referrerPolicy="no-referrer"
         />
         {showIframe && iframeSrc ? (
@@ -679,11 +683,13 @@ const InlinePreviewMedia = React.forwardRef<HTMLDivElement, InlinePreviewMediaPr
             className={cn(
               baseMediaClasses,
               "transition-opacity duration-200",
-              videoIsViewable ? "opacity-100" : "opacity-0 pointer-events-none"
+              videoIsViewable ? "opacity-100" : "opacity-0",
+              !videoIsViewable && "pointer-events-none",
             )}
             style={{ border: 0 }}
             allow="autoplay; encrypted-media; picture-in-picture"
             onLoad={handleIframeLoad}
+            title={post.title}
             aria-hidden={!videoIsViewable}
           />
         ) : null}
@@ -694,6 +700,253 @@ const InlinePreviewMedia = React.forwardRef<HTMLDivElement, InlinePreviewMediaPr
 
 InlinePreviewMedia.displayName = "InlinePreviewMedia";
 
+const postTimeListeners = new Set<() => void>();
+let postTimeInterval: number | undefined;
+
+function subscribeToPostTime(listener: () => void) {
+  postTimeListeners.add(listener);
+  postTimeInterval ??= window.setInterval(() => {
+    for (const notify of postTimeListeners) notify();
+  }, 60_000);
+
+  return () => {
+    postTimeListeners.delete(listener);
+    if (postTimeListeners.size === 0) {
+      window.clearInterval(postTimeInterval);
+      postTimeInterval = undefined;
+    }
+  };
+}
+
+function CompactPostTime({ timestamp, timeInfo }: {
+  timestamp: string;
+  timeInfo: ReturnType<typeof formatPostTime>;
+}) {
+  const currentMinute = React.useSyncExternalStore(
+    subscribeToPostTime,
+    () => Math.floor(Date.now() / 60_000),
+    () => null,
+  );
+  const minutesAgo = currentMinute === null
+    ? Number.NaN
+    : currentMinute - Math.floor(Date.parse(timestamp) / 60_000);
+  let label = timeInfo.display || timestamp?.slice(0, 10);
+
+  if (minutesAgo >= 0 && minutesAgo < 1_440) {
+    if (minutesAgo === 0) label = "방금 전";
+    else if (minutesAgo < 60) label = `${minutesAgo}분 전`;
+    else label = `${Math.floor(minutesAgo / 60)}시간 전`;
+  }
+
+  if (!label) return null;
+
+  return (
+    <>
+      <span aria-hidden="true">·</span>
+      <time className="min-w-0 truncate" dateTime={timestamp || undefined} title={timeInfo.full || undefined}>
+        {label}
+      </time>
+    </>
+  );
+}
+
+function getInitialReactionDescription(home: Post["home"]) {
+  if (!home?.initial) return undefined;
+  return home.section === "today"
+    ? "여러 커뮤니티에서 같은 주제가 보였고, 아직 한 곳에서만 반응 증가가 확인됐어요."
+    : "처음 확인했을 때 반응이 많았어요. 반응이 늘고 있는지는 아직 확인 중이에요.";
+}
+
+function InitialReactionBadge({ description, hasRelated }: { description: string; hasRelated: boolean }) {
+  const [mode, setMode] = React.useState<"tooltip" | "popover" | null>(null);
+  const descriptionClass = "z-[60] max-w-[min(16rem,calc(100vw-1.5rem))] whitespace-normal break-keep text-xs leading-snug motion-reduce:animate-none";
+
+  return (
+    <TooltipProvider delayDuration={220}>
+      <Tooltip open={mode === "tooltip"} onOpenChange={open => {
+        setMode(current => current === "popover" ? current : open ? "tooltip" : null);
+      }}>
+        <Popover open={mode === "popover"} onOpenChange={open => setMode(open ? "popover" : null)}>
+          <TooltipTrigger asChild>
+            <PopoverTrigger asChild>
+              <button type="button" className={cn(
+                "relative z-10 cursor-help rounded bg-muted px-1.5 text-[11px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                "[@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-x-1 [@media(pointer:coarse)]:after:-bottom-[9px]",
+                hasRelated ? "[@media(pointer:coarse)]:after:top-0" : "[@media(pointer:coarse)]:after:-top-1",
+              )}>
+                초기 반응
+              </button>
+            </PopoverTrigger>
+          </TooltipTrigger>
+          <PopoverContent aria-label="초기 반응" side="bottom" collisionPadding={12}
+            className={cn(descriptionClass, "w-max px-3 py-1.5")}
+            onOpenAutoFocus={event => event.preventDefault()}>
+            {description}
+          </PopoverContent>
+        </Popover>
+        <TooltipPortal>
+          <TooltipContent collisionPadding={12} className={descriptionClass}>{description}</TooltipContent>
+        </TooltipPortal>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
+function CompactPostContent({ post, timeInfo, priority, communityId, sourceLabel, initialReaction, linkTitle, related }: {
+  post: Post;
+  timeInfo: ReturnType<typeof formatPostTime>;
+  priority: boolean;
+  communityId: string;
+  sourceLabel: React.ReactNode;
+  initialReaction?: string;
+  linkTitle?: (title: React.ReactNode) => React.ReactNode;
+  related?: React.ReactNode;
+}) {
+  const thumbnail = getHomeReaderImageUrl(post.thumbnail);
+  const [failedThumbnail, setFailedThumbnail] = React.useState<string | null>(null);
+  const thumbnailSrc = thumbnail === failedThumbnail ? null : thumbnail;
+  const relatedCount = post.issueMembers === undefined ? (post.clusterSize ?? 1) - 1 : 0;
+  const reaction = relatedCount > 0
+    ? `관련 글 ${relatedCount.toLocaleString("ko-KR")}개`
+    : `댓글 ${(post.comments ?? 0).toLocaleString("ko-KR")}`;
+  const title = (
+    <h3 className="post-title line-clamp-2 text-[15px] leading-[1.4] font-[650] break-keep text-foreground [overflow-wrap:anywhere]" title={post.title}>
+      {post.title}
+    </h3>
+  );
+  const metadata = (
+    <>
+      <CommunityBadge id={communityId} storedName={post.communityLabel} plain />
+      {sourceLabel}
+      <CompactPostTime timestamp={post.timestamp} timeInfo={timeInfo} />
+      <span aria-hidden="true">·</span>
+      {related ?? <span className="shrink-0">{reaction}</span>}
+    </>
+  );
+
+  return (
+    <>
+      <div className="min-w-0 flex-1">
+        {linkTitle ? linkTitle(title) : title}
+        <p className={cn("mt-1 flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs leading-[1.4] text-muted-foreground tabular-nums",
+          initialReaction && "flex-wrap gap-y-0.5")}>
+          {initialReaction ? (
+            <>
+              <span className="flex min-w-0 max-w-full items-center gap-1.5">{metadata}</span>
+              <InitialReactionBadge description={initialReaction} hasRelated={Boolean(related)} />
+            </>
+          ) : metadata}
+        </p>
+      </div>
+      {thumbnailSrc && (
+        <div data-compact-post-media className="relative h-[60px] w-20 shrink-0 overflow-hidden rounded-md lg:h-16 lg:w-[88px]">
+          <Image
+            src={thumbnailSrc}
+            alt=""
+            fill
+            sizes="(min-width: 1024px) 88px, 80px"
+            className="object-cover"
+            preload={priority}
+            referrerPolicy="no-referrer"
+            onError={() => setFailedThumbnail(thumbnailSrc)}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+const READER_POINTER_DWELL_MS = 170;
+const READER_KEYBOARD_DWELL_MS = 220;
+const READER_POINTER_TOLERANCE_PX = 8;
+
+type ReaderPointer = { x: number; y: number };
+
+function PostReaderLink({ postId, ...props }: React.ComponentPropsWithoutRef<typeof Link> & { postId: string }) {
+  const intent = React.useRef<{ timer: number; pointer?: ReaderPointer } | null>(null);
+  const cancel = React.useCallback(() => {
+    if (!intent.current) return;
+    window.clearTimeout(intent.current.timer);
+    intent.current = null;
+  }, []);
+
+  React.useEffect(() => cancel, [cancel, postId]);
+
+  const schedule = (link: HTMLAnchorElement, pointer?: ReaderPointer) => {
+    cancel();
+    const { top, left } = link.getBoundingClientRect();
+    const focus = pointer ? ':hover' : ':focus-visible';
+    const delay = pointer ? READER_POINTER_DWELL_MS : READER_KEYBOARD_DWELL_MS;
+
+    const timer = window.setTimeout(() => {
+      intent.current = null;
+      if (!link.isConnected || !link.matches(focus)) return;
+      const position = link.getBoundingClientRect();
+      // A moving feed can place a different row beneath an idle pointer.
+      if (Math.abs(position.top - top) > 4 || Math.abs(position.left - left) > 4) return;
+      prefetchHomeReader(postId);
+    }, delay);
+    intent.current = { timer, pointer };
+  };
+
+  return (
+    <Link
+      {...props}
+      prefetch={false}
+      onPointerEnter={(event) => {
+        if (event.pointerType === 'mouse' && event.buttons === 0 && window.matchMedia('(any-hover: hover) and (any-pointer: fine)').matches) {
+          schedule(event.currentTarget, { x: event.clientX, y: event.clientY });
+        }
+      }}
+      onPointerMove={(event) => {
+        const start = intent.current?.pointer;
+        if (!start || event.pointerType !== 'mouse') return;
+        const pointer = { x: event.clientX, y: event.clientY };
+        if (Math.hypot(pointer.x - start.x, pointer.y - start.y) > READER_POINTER_TOLERANCE_PX) {
+          schedule(event.currentTarget, pointer);
+        }
+      }}
+      onPointerLeave={cancel}
+      onPointerCancel={cancel}
+      onPointerDown={cancel}
+      onFocus={(event) => {
+        if (event.currentTarget.matches(':focus-visible')) {
+          schedule(event.currentTarget);
+        }
+      }}
+      onBlur={cancel}
+      onKeyDown={(event) => { if (event.key === 'Enter') cancel(); }}
+    />
+  );
+}
+
+function ReaderCardContent({ signedIn, guest }: { signedIn: React.ReactNode; guest: React.ReactNode }) {
+  const { isSignedIn } = useAuth();
+  return isSignedIn ? signedIn : guest;
+}
+
+function CommunityBadge({ id, storedName, className, plain = false }: {
+  id: string;
+  storedName?: string | null;
+  className?: string;
+  plain?: boolean;
+}) {
+  const shortName = useCommunityShortName(id);
+  const name = getCommunityName(id, storedName);
+  const abbreviated = shortName && shortName !== name;
+  const label = abbreviated ? (
+    <>
+      <span className="sr-only">{name}</span>
+      <span aria-hidden="true">{shortName}</span>
+    </>
+  ) : name;
+
+  if (plain) {
+    return <strong className="truncate font-[650] text-foreground" title={name}>{label}</strong>;
+  }
+
+  return <Badge variant="secondary" className={className} title={abbreviated ? name : undefined}>{label}</Badge>;
+}
 
 interface PostCardProps {
   postId: string;
@@ -704,10 +957,13 @@ interface PostCardProps {
   isNew?: boolean;
   isPriority?: boolean;
   isRead?: boolean;
+  compact?: boolean;
+  usePostReader?: boolean;
 }
 
 export const PostCard = React.memo(
-  function PostCard({ postId, layout, page, storageKeyPrefix = "", sectionKey, isNew = false, isPriority = false, isRead = false }: PostCardProps) {
+  function PostCard({ postId, layout, page, storageKeyPrefix = "", sectionKey, isNew = false, isPriority = false, isRead = false, compact = false, usePostReader = compact }: PostCardProps) {
+    const router = useRouter();
     const { openModal } = useModal();
     const { postIds } = usePostList();
     const { posts } = usePostCache(sectionKey);
@@ -726,7 +982,15 @@ export const PostCard = React.memo(
     }
 
     const timeInfo = formatPostTime(post.timeAgo || '');
-    const communityName = getCommunityName(post.communityId || post.community || '', post.communityLabel);
+    const sourceHref = compact || usePostReader ? getHomeReaderHttpUrl(post.url) : null;
+    const readerHref = usePostReader ? getHomeReaderHref(post) : null;
+    const externalHref = usePostReader && !readerHref ? sourceHref : null;
+    const communityId = post.communityId || post.community || (externalHref ? new URL(externalHref).hostname : '');
+    const sourceLabel = externalHref ? (
+      <span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground">
+        원문 <ArrowUpRight aria-hidden="true" className="size-3" />
+      </span>
+    ) : null;
 
     const GridExtras = () => (
       <div className="flex items-center gap-2">
@@ -736,12 +1000,12 @@ export const PostCard = React.memo(
           </Badge>
         )}
         {post.hasYouTube && (
-          <span title="YouTube 임베드" className="inline-flex items-center">
+          <span title="유튜브" className="inline-flex items-center">
             <BrandIcon name="youtube" className="h-3.5 w-3.5" />
           </span>
         )}
-        {post.hoverPlayerKind === 'mp4' && (
-          <Badge variant="secondary" className="border-0">MP4</Badge>
+        {(post.hasVideo ?? post.hoverPlayerKind === 'mp4') && (
+          <Badge variant="secondary" className="border-0">동영상</Badge>
         )}
         {post.hasX && (
           <span title="X 임베드" className="inline-flex items-center">
@@ -761,15 +1025,14 @@ export const PostCard = React.memo(
             </Badge>
           )}
           {!isClustered && (
-            <Badge
-              variant="secondary"
+            <CommunityBadge
+              id={communityId}
+              storedName={post.communityLabel}
               className="hidden @min-[10rem]:inline-flex"
-            >
-              {communityName}
-            </Badge>
+            />
           )}
           {post.hasYouTube && (
-            <span title="YouTube 임베드" className="hidden @min-[10rem]:inline-flex items-center">
+            <span title="유튜브" className="hidden @min-[10rem]:inline-flex items-center">
               <BrandIcon name="youtube" className="h-3.5 w-3.5" />
             </span>
           )}
@@ -778,12 +1041,12 @@ export const PostCard = React.memo(
               <BrandIcon name="X" className="h-3.5 w-3.5" />
             </span>
           )}
-          {post.hoverPlayerKind === 'mp4' && (
+          {(post.hasVideo ?? post.hoverPlayerKind === 'mp4') && (
             <Badge
               variant="secondary"
               className="hidden md:@min-[12rem]:inline-flex border-0"
             >
-              MP4
+              동영상
             </Badge>
           )}
         </div>
@@ -791,7 +1054,7 @@ export const PostCard = React.memo(
     };
 
 
-    const SignedInCardContent = () => (
+    const renderSignedInCardContent = () => (
       layout === "list"
         ? (
           <CardContent className="flex p-0 h-24">
@@ -892,9 +1155,8 @@ export const PostCard = React.memo(
                   {<TitleRotator title={post.title} className="align-middle" />}
                 </h3>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <Badge variant="secondary">
-                    {communityName}
-                  </Badge>
+                  <CommunityBadge id={communityId} storedName={post.communityLabel} />
+                  {sourceLabel}
                   <GridExtras />
                 </div>
                 <div className="flex items-center justify-between text-muted-foreground pt-1">
@@ -911,7 +1173,7 @@ export const PostCard = React.memo(
         )
     );
 
-    const SignedOutCardContent = () => (
+    const renderSignedOutCardContent = () => (
       layout === "list"
         ? (
           <CardContent className="flex p-0 h-24">
@@ -980,9 +1242,8 @@ export const PostCard = React.memo(
                   {<TitleRotator title={post.title} className="align-middle" />}
                 </h3>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <Badge variant="secondary">
-                    {communityName}
-                  </Badge>
+                  <CommunityBadge id={communityId} storedName={post.communityLabel} />
+                  {sourceLabel}
                   <GridExtras />
                 </div>
                 <div className="flex items-center justify-between text-muted-foreground pt-1">
@@ -1015,36 +1276,127 @@ export const PostCard = React.memo(
       openModal(post.id, postIds);
     };
 
+    const linkClassName = cn(
+      "post-thumbnail-link",
+      compact
+        ? "flex h-full min-h-[62px] min-w-0 items-center gap-2.5 bg-card px-3 py-[9px] hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        : "block rounded-lg",
+      isNew && "fade-in",
+      isRead && "is-read",
+    );
+
+    const compactContent = compact ? (
+      <CompactPostContent post={post} timeInfo={timeInfo} priority={isPriority} communityId={communityId} sourceLabel={sourceLabel} />
+    ) : null;
+
+    if (usePostReader) {
+      const openReaderPost = (event: React.MouseEvent<HTMLAnchorElement>, target: Parameters<typeof beginHomeReaderVisit>[0] & { title: string },
+        inReader: boolean, anchor: HTMLElement | null) => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+        if (storageKeyPrefix) {
+          markNavigateToPost(storageKeyPrefix, {
+            anchorPostId: post.id,
+            anchorPage: page,
+            sourceUrl: window.location.pathname + window.location.search,
+            anchorTop: anchor?.getBoundingClientRect().top,
+            restoreFocus: event.detail === 0,
+          });
+        }
+        markPostAsRead({ id: target.id, title: target.title, url: getHomeReaderHttpUrl(target.url) });
+
+        if (inReader) {
+          event.preventDefault();
+          const href = beginHomeReaderVisit(target);
+          startReaderTiming(target.id, href, event.timeStamp);
+          startHomeReaderNavigation(target.id);
+          router.push(href);
+        }
+      };
+      const handleReaderClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+        openReaderPost(event, post, Boolean(readerHref), event.currentTarget.closest('.post-anchor'));
+      };
+
+      const cardProps = {
+        className: linkClassName,
+        "data-compact-post-card": compact || undefined,
+        "data-read": isRead ? '1' : undefined,
+      };
+      const relatedCount = post.issueMembers === undefined
+        ? Math.max((post.clusterSize ?? 1) - 1, post.alternatives?.length ?? 0)
+        : post.issueMembers.filter(member => member.id !== post.id).length;
+      const initialReaction = compact ? getInitialReactionDescription(post.home) : undefined;
+      if (compact && (relatedCount > 0 || initialReaction)) {
+        const titleLinkClass = "post-thumbnail-link block after:absolute after:inset-0";
+        const linkTitle = (title: React.ReactNode) => readerHref ? (
+          <PostReaderLink postId={post.id} href={readerHref} className={titleLinkClass} aria-description={initialReaction} onClick={handleReaderClick}>{title}</PostReaderLink>
+        ) : externalHref ? (
+          <a href={externalHref} rel="noopener noreferrer" className={titleLinkClass} aria-description={initialReaction} onClick={handleReaderClick}>{title}</a>
+        ) : title;
+        const related = relatedCount > 0 ? (
+          <RelatedIssuePosts key={`${post.id}:${post.clusterId ?? ""}`} post={post} count={relatedCount} hasInitialReaction={Boolean(initialReaction)}
+            onNavigate={(event, member, inReader, anchor) => {
+              openReaderPost(event, member.source ?? { id: member.id, title: member.title, url: member.originalUrl ?? "" }, inReader, anchor);
+            }} />
+        ) : undefined;
+
+        return (
+          <div {...cardProps} className={cn(linkClassName, "relative")}>
+            <CompactPostContent post={post} timeInfo={timeInfo} priority={isPriority} communityId={communityId} sourceLabel={sourceLabel}
+              initialReaction={initialReaction} linkTitle={linkTitle} related={related} />
+          </div>
+        );
+      }
+      const content = compactContent ?? (
+        <Card className={readerHref || externalHref ? "cursor-pointer transition-shadow hover:shadow-md" : undefined}>
+          <ReaderCardContent signedIn={renderSignedInCardContent()} guest={renderSignedOutCardContent()} />
+        </Card>
+      );
+
+      if (readerHref) {
+        return <PostReaderLink postId={post.id} href={readerHref} {...cardProps} onClick={handleReaderClick}>{content}</PostReaderLink>;
+      }
+      if (externalHref) {
+        return <a href={externalHref} rel="noopener noreferrer" {...cardProps} onClick={handleReaderClick}>{content}</a>;
+      }
+
+      return <div {...cardProps}>{content}</div>;
+    }
+
     return (
       <>
         <Show when="signed-in">
           <Link
-            id={`post-${post.id}`}
+            id={compact ? undefined : `post-${post.id}`}
             href={`/posts/${post.id}`}
             prefetch={!isMobile}
-            className={cn("post-thumbnail-link block rounded-lg", isNew && "fade-in", isRead && "is-read")}
+            className={linkClassName}
+            data-compact-post-card={compact || undefined}
             data-read={isRead ? '1' : undefined}
             onClick={handleClick}
           >
-            <Card className="transition-shadow cursor-pointer hover:shadow-md">
-              <SignedInCardContent />
-            </Card>
+            {compactContent ?? <Card className="transition-shadow cursor-pointer hover:shadow-md">
+              {renderSignedInCardContent()}
+            </Card>}
           </Link>
         </Show>
         <Show when="signed-out">
-          <a
-            id={`post-${post.id}`}
-            href={post.url}
+          {compact && !sourceHref ? (
+            <div className={linkClassName} data-compact-post-card data-read={isRead ? '1' : undefined}>{compactContent}</div>
+          ) : <a
+            id={compact ? undefined : `post-${post.id}`}
+            href={sourceHref ?? post.url}
             target="_blank"
             rel="noopener noreferrer"
-            className={cn("post-thumbnail-link block rounded-lg", isNew && "fade-in", isRead && "is-read")}
+            className={linkClassName}
+            data-compact-post-card={compact || undefined}
             data-read={isRead ? '1' : undefined}
             onClick={() => markPostAsRead({ id: post.id, title: post.title, url: post.url })}
           >
-            <Card className="transition-shadow cursor-pointer hover:shadow-md">
-              <SignedOutCardContent />
-            </Card>
-          </a>
+            {compactContent ?? <Card className="transition-shadow cursor-pointer hover:shadow-md">
+              {renderSignedOutCardContent()}
+            </Card>}
+          </a>}
         </Show>
       </>
     );

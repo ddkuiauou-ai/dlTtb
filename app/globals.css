@@ -102,27 +102,32 @@ html, body {
   html, body {
     overflow-x: hidden;
   }
+
+  /* Keep the compact home's header sticky to the window while clipping overflow. */
+  html:has([data-compact-home-header]),
+  body:has([data-compact-home-header]),
+  html:has([data-home-reader]),
+  body:has([data-home-reader]) {
+    overflow-x: clip;
+  }
+
+  /* Lock the viewport for search without turning the sticky header's body into a scroll container. */
+  html:has(body[data-scroll-locked] [data-post-search-dialog]):has([data-compact-home-header]) {
+    overflow: hidden;
+  }
+
+  body[data-scroll-locked]:has([data-post-search-dialog]):has([data-compact-home-header]) {
+    overflow: clip visible !important;
+  }
 }
 
 .post-thumbnail {
-  filter: grayscale(1);
-  transition: filter 180ms ease-out, opacity 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity 200ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .post-thumbnail-link:focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
-}
-
-.post-thumbnail-link:focus-visible .post-thumbnail,
-.post-thumbnail-option[aria-selected="true"] .post-thumbnail {
-  filter: grayscale(0);
-}
-
-@media (any-hover: hover) and (any-pointer: fine) {
-  .post-thumbnail-link:hover .post-thumbnail {
-    filter: grayscale(0);
-  }
 }
 
 /* --- Read-state styles for post links --- */

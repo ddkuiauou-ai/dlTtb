@@ -7,6 +7,9 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { AvatarGroup, AvatarGroupTooltip } from '@/components/animate-ui/components/avatar-group';
 import { cn } from '@/lib/utils';
 import { TooltipProvider } from "@/components/animate-ui/components/tooltip";
+import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Check, ChevronDown, Search } from 'lucide-react';
 
 // Types and Constants
 // =================================================================
@@ -14,6 +17,7 @@ import { TooltipProvider } from "@/components/animate-ui/components/tooltip";
 export type CommunityItem = {
   id: string;
   label: string;
+  shortLabel?: string;
   iconUrl?: string | null;
 };
 
@@ -56,6 +60,17 @@ function fallbackText(label: string) {
     return head.slice(0, 2);
   }
   return t.slice(0, 2);
+}
+
+function getSelectedIds(items: CommunityItem[], value: CommunityPresenceSelectorProps['value']) {
+  return items.filter(item => value === null || value.includes(item.id)).map(item => item.id);
+}
+
+function toggleCommunity(items: CommunityItem[], selectedIds: string[], id: string) {
+  const next = selectedIds.includes(id)
+    ? selectedIds.filter(selectedId => selectedId !== id)
+    : [...selectedIds, id];
+  return next.length === items.length ? null : next;
 }
 
 // View Components (Memoized for Performance)
@@ -248,11 +263,7 @@ export default function CommunityPresenceSelector({ items, className, size = 'md
     setRailExpanded(true);
   }, [setRailExpanded]);
 
-  const effectiveSelectedIds = React.useMemo(() => {
-    if (value === null) return items.map(i => i.id);
-    const allowed = new Set(items.map(i => i.id));
-    return value.filter(id => allowed.has(id));
-  }, [value, items]);
+  const effectiveSelectedIds = React.useMemo(() => getSelectedIds(items, value), [value, items]);
 
   const selected = React.useMemo(() => items.filter(i => effectiveSelectedIds.includes(i.id)), [items, effectiveSelectedIds]);
   const unselected = React.useMemo(() => items.filter(i => !effectiveSelectedIds.includes(i.id)), [items, effectiveSelectedIds]);
@@ -264,19 +275,16 @@ export default function CommunityPresenceSelector({ items, className, size = 'md
 
   // Memoize callback
   const toggle = React.useCallback((id: string, restoreFocus: boolean) => {
-    const prev = effectiveSelectedIds;
-    const has = prev.includes(id);
-    const next = has ? prev.filter((x: string) => x !== id) : [...prev, id];
-    if (next.length === 0) return;
+    const has = effectiveSelectedIds.includes(id);
+    const next = toggleCommunity(items, effectiveSelectedIds, id);
+    if (next?.length === 0) return;
     if (restoreFocus) {
       keepOpenForControl.current = true;
       pendingFocus.current = { communityId: id };
     }
     clearTimeout(selectionTimer.current);
     setTogglingGroup(has ? 'selected' : 'unselected');
-    const allIds = items.map(i => i.id);
-    const allSelected = next.length === allIds.length && allIds.every(x => next.includes(x));
-    onChange(allSelected ? null : next);
+    onChange(next);
     selectionTimer.current = setTimeout(() => {
       selectionTimer.current = undefined;
       setTogglingGroup(null);
@@ -330,5 +338,213 @@ export default function CommunityPresenceSelector({ items, className, size = 'md
         <LayoutGroup id={layoutGroupId}>{renderContent()}</LayoutGroup>
       </div>
     </TooltipProvider>
+  );
+}
+
+const featuredCommunityIds = ['damoang', 'fmkorea', 'bobae'];
+
+function PickerAvatar({ site, stacked = false }: { site: CommunityItem; stacked?: boolean }) {
+  return (
+    <Avatar className={cn(
+      'items-center justify-center text-[11px] font-bold',
+      stacked ? 'size-6 border border-card bg-foreground text-background' : 'size-7 bg-muted',
+    )} aria-hidden="true">
+      {site.iconUrl && (
+        <AvatarImage
+          src={site.iconUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          className={cn('size-[68%] object-contain', stacked && 'rounded-full bg-card p-0.5')}
+        />
+      )}
+      <AvatarFallback className="bg-transparent">{fallbackText(site.shortLabel ?? site.label)}</AvatarFallback>
+    </Avatar>
+  );
+}
+
+interface HomeCommunityPickerProps extends Pick<CommunityPresenceSelectorProps, 'items' | 'value' | 'onChange'> {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+}
+
+export function HomeCommunityPicker({ items, value, onChange, open, onOpenChange, triggerRef }: HomeCommunityPickerProps) {
+  const [query, setQuery] = React.useState('');
+  const titleId = React.useId();
+  const restoreFocus = React.useRef(false);
+  const hoverOnly = React.useRef(false);
+  const hoverTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const showAllButton = React.useRef<HTMLButtonElement>(null);
+
+  React.useEffect(() => () => clearTimeout(hoverTimer.current), []);
+
+  const changeOpen = (next: boolean, fromHover = false) => {
+    clearTimeout(hoverTimer.current);
+    hoverOnly.current = next && fromHover;
+    if (next) setQuery('');
+    onOpenChange(next);
+  };
+
+  const handlePointerEnter = (event: React.PointerEvent) => {
+    if (event.pointerType !== 'mouse') return;
+    clearTimeout(hoverTimer.current);
+    if (!open) hoverTimer.current = setTimeout(() => changeOpen(true, true), 140);
+  };
+
+  const handlePointerLeave = (event: React.PointerEvent) => {
+    if (event.pointerType !== 'mouse') return;
+    clearTimeout(hoverTimer.current);
+    if (open && hoverOnly.current) hoverTimer.current = setTimeout(() => changeOpen(false), 220);
+  };
+
+  if (items.length === 0) return null;
+
+  const selectedIds = getSelectedIds(items, value);
+  const allSelected = selectedIds.length === items.length;
+  const countLabel = allSelected ? `전체 ${items.length}곳` : `${selectedIds.length}곳 표시`;
+  const selectedSites = new Map(items.filter(site => selectedIds.includes(site.id)).map(site => [site.id, site]));
+  const featured = [...new Set([...featuredCommunityIds, ...selectedIds])].flatMap(id => {
+    const site = selectedSites.get(id);
+    return site ? [site] : [];
+  }).slice(0, 3);
+  const singleHidden = items.length - selectedIds.length === 1
+    ? items.find(site => !selectedIds.includes(site.id))
+    : undefined;
+  const normalizedQuery = query.trim().toLowerCase();
+  const matchedSites = items.filter(site => [site.label, site.shortLabel, site.id].some(
+    name => name?.toLowerCase().includes(normalizedQuery),
+  ));
+
+  return (
+    <Popover open={open} onOpenChange={changeOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          ref={triggerRef}
+          type="button"
+          variant="outline"
+          data-community-trigger
+          aria-label={`커뮤니티 선택, ${countLabel}`}
+          className="gap-1.5 rounded-lg border-transparent bg-muted px-2 text-foreground shadow-none hover:border-border hover:bg-muted data-[state=open]:border-ring/40 sm:px-2.5 [@media(pointer:coarse)]:h-11"
+          onPointerEnter={handlePointerEnter}
+          onPointerLeave={handlePointerLeave}
+          onClick={event => {
+            if (!open || !hoverOnly.current) return;
+            // Activate a preview in place so opening by click or Enter still works after hover.
+            event.preventDefault();
+            clearTimeout(hoverTimer.current);
+            hoverOnly.current = false;
+            if (event.detail === 0) showAllButton.current?.focus({ preventScroll: true });
+          }}
+        >
+          <span aria-hidden="true" className="flex -space-x-1.5">
+            {featured.map((site, index) => (
+              <span key={site.id} className={index === 2 ? 'hidden min-[1100px]:block' : undefined}>
+                <PickerAvatar site={site} stacked />
+              </span>
+            ))}
+          </span>
+          <span aria-hidden="true" className="hidden text-[13px] font-semibold min-[360px]:inline">커뮤니티</span>
+          <span aria-hidden="true" className="rounded bg-card px-1 text-[11px] font-medium text-muted-foreground tabular-nums">{selectedIds.length}곳</span>
+          <ChevronDown aria-hidden="true" className="hidden text-muted-foreground min-[360px]:block" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        sideOffset={10}
+        collisionPadding={12}
+        aria-labelledby={titleId}
+        className="relative z-[51] w-[min(28.25rem,calc(100vw-1.5rem))] rounded-xl border-border bg-card p-2.5 shadow-lg before:absolute before:inset-x-0 before:h-2.5 motion-reduce:animate-none data-[side=bottom]:before:bottom-full data-[side=top]:before:top-full data-[state=closed]:animate-none sm:p-3"
+        onPointerEnter={handlePointerEnter}
+        onPointerLeave={handlePointerLeave}
+        onFocus={() => {
+          clearTimeout(hoverTimer.current);
+          hoverOnly.current = false;
+        }}
+        onOpenAutoFocus={event => {
+          if (hoverOnly.current) event.preventDefault();
+        }}
+        onEscapeKeyDown={() => { restoreFocus.current = !hoverOnly.current; }}
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          if (restoreFocus.current) triggerRef.current?.focus({ preventScroll: true });
+          restoreFocus.current = false;
+        }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 id={titleId} className="text-base leading-tight font-bold">커뮤니티</h2>
+            <p role="status" className="mt-0.5 text-xs text-muted-foreground">
+              {countLabel}{singleHidden && ` · ${singleHidden.shortLabel ?? singleHidden.label} 숨김`}
+            </p>
+          </div>
+          <Button
+            ref={showAllButton}
+            type="button"
+            variant={allSelected ? 'default' : 'outline'}
+            size="sm"
+            aria-pressed={allSelected}
+            className="h-8 shrink-0 rounded-md px-2 text-xs shadow-none [@media(pointer:coarse)]:h-10"
+            onClick={() => !allSelected && onChange(null)}
+          >
+            전체 보기
+          </Button>
+        </div>
+        <label className="my-2 flex min-h-9 items-center gap-2 rounded-md border border-border bg-muted/40 px-2.5 focus-within:border-ring">
+          <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <input
+            type="search"
+            aria-label="커뮤니티 이름 찾기"
+            placeholder="사이트 이름 찾기"
+            autoComplete="off"
+            value={query}
+            onChange={event => setQuery(event.currentTarget.value)}
+            className="min-w-0 flex-1 self-stretch bg-transparent text-base outline-hidden placeholder:text-muted-foreground sm:text-sm"
+          />
+        </label>
+        {matchedSites.length ? (
+          <div
+            role="group"
+            aria-label="피드에 표시할 커뮤니티"
+            className="grid max-h-[min(19rem,max(6rem,calc(var(--radix-popover-content-available-height)-7rem)))] grid-cols-4 gap-1 overflow-y-auto overscroll-contain p-0.5 sm:grid-cols-5"
+          >
+            {matchedSites.map(site => {
+              const selected = selectedIds.includes(site.id);
+              const lastSelected = selected && selectedIds.length === 1;
+              return (
+                <button
+                  type="button"
+                  key={site.id}
+                  data-community-option={site.id}
+                  aria-label={site.label}
+                  title={site.label}
+                  aria-pressed={selected}
+                  aria-disabled={lastSelected || undefined}
+                  onClick={() => {
+                    if (!lastSelected) onChange(toggleCommunity(items, selectedIds, site.id));
+                  }}
+                  className={cn(
+                    'grid min-h-14 min-w-0 content-center justify-items-center gap-1 rounded-lg border px-0.5 py-1 text-[11px] font-semibold [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                    selected ? 'border-transparent hover:bg-muted' : 'border-border bg-muted/40 text-muted-foreground hover:bg-muted',
+                    lastSelected ? 'cursor-default' : 'cursor-pointer',
+                  )}
+                >
+                  <span aria-hidden="true" className="relative">
+                    <PickerAvatar site={site} />
+                    {selected && (
+                      <span className="absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full border border-card bg-foreground text-background">
+                        <Check className="size-2.5" strokeWidth={2.5} />
+                      </span>
+                    )}
+                  </span>
+                  <span aria-hidden="true">{site.shortLabel ?? site.label}{!selected && <span className="font-normal"> 숨김</span>}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p role="status" className="px-0.5 py-2 text-sm text-muted-foreground">일치하는 사이트가 없어요.</p>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }

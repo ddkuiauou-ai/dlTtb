@@ -184,6 +184,7 @@ jobs:
           [
             "all",
             "humor",
+            "moving",
             "video",
             "youtube",
             "info",

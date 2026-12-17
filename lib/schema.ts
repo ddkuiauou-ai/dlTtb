@@ -411,6 +411,7 @@ export const sites = pgTable("sites", {
   id: varchar("id", { length: 50 }).notNull(), // 사이트 식별자 (e.g., "fmkorea", "clien")
   board: varchar("board", { length: 100 }).notNull(), // 크롤링할 게시판
   name: varchar("name", { length: 100 }), // 사이트 한글 이름
+  shortName: varchar("short_name", { length: 100 }), // 홈 카드용 사이트 표시 이름
   boardName: varchar("board_name", { length: 100 }), // 게시판 한글 이름
   url: text("url"),
   isActive: boolean("is_active").default(true),

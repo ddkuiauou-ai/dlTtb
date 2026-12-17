@@ -138,9 +138,10 @@ test('a retained feed anchor is selected within its root when an upper section r
   try {
     Object.defineProperty(globalThis, 'window', { configurable: true, value: { scrollBy: (options: ScrollToOptions) => scrollCalls.push(options) } });
     Object.defineProperty(globalThis, 'document', { configurable: true, value: { getElementById: () => outside } });
-    assert.equal(correctFeedViewportAnchor(root, { id: inside.id, top: 100 }), true);
+    assert.equal(correctFeedViewportAnchor(root, { id: inside.id, top: 100 }), 18);
     assert.equal(scrollCalls.at(-1)?.top, 18);
-    assert.equal(correctFeedViewportAnchor(root, { id: 'post-absent', top: 100 }), false);
+    assert.equal(correctFeedViewportAnchor(root, { id: inside.id, top: 118 }), 0);
+    assert.equal(correctFeedViewportAnchor(root, { id: 'post-absent', top: 100 }), null);
     assert.equal(scrollCalls.length, 1);
   } finally {
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);

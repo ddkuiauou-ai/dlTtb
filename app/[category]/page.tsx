@@ -1,16 +1,18 @@
 import CategoryFeedClient from '@/components/CategoryFeed.client';
-import { getPostsByCategory, getAllPosts, getPostsWithVideo, getPostsByYouTube } from '@/lib/queries';
-import type { Post } from '@/lib/types';
+import { getPostsByCategory } from '@/lib/queries';
+import { developmentPreviewKey } from '@/lib/home-preview';
+import { CATEGORIES, previewFeed } from '@/lib/preview-feed';
 
 export const dynamic = 'force-static';
 export const dynamicParams = false;
 export const revalidate = false;
 
-const CATEGORIES = ['news', 'humor', 'info', 'qna', 'review', 'debate', 'back', 'zzal', 'politics', 'shopping', 'etc', 'video', 'youtube', 'it', 'sports', 'game', 'all'];
+
 
 const CATEGORY_LABELS: Record<string, string> = {
   news: "뉴스",
   humor: "유머",
+  moving: "감동",
   info: "정보",
   qna: "질문",
   review: "후기",
@@ -20,7 +22,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   politics: "정치",
   shopping: "쇼핑",
   etc: "기타",
-  video: "비디오",
+  video: "동영상",
   youtube: "유튜브",
   it: "IT",
   sports: "스포츠",
@@ -43,19 +45,10 @@ export default async function Page({ params }: PageProps) {
 
   const range: "3h" | "6h" | "24h" | "1w" = '24h'; // Hardcode to default range
 
-  // SSG: 빌드 시점에 카테고리별로 다른 쿼리를 사용하여 데이터를 미리 가져옵니다.
-  let initialPosts: Post[];
-  const options = { page: 1, pageSize: 30, range };
-
-  if (category === 'all') {
-    initialPosts = await getAllPosts(options);
-  } else if (category === 'video') {
-    initialPosts = await getPostsWithVideo(options);
-  } else if (category === 'youtube') {
-    initialPosts = await getPostsByYouTube(options);
-  } else {
-    initialPosts = await getPostsByCategory(category, options);
-  }
+  const preview = developmentPreviewKey();
+  const initialPosts = preview
+    ? (await previewFeed(preview, category, range, 1)).posts
+    : await getPostsByCategory(category, { page: 1, pageSize: 30, range });
 
   const categoryLabel = CATEGORY_LABELS[category] ?? "전체";
 
@@ -64,5 +57,6 @@ export default async function Page({ params }: PageProps) {
     categoryLabel={categoryLabel}
     initialPosts={initialPosts}
     initialRange={range}
+    preview={Boolean(preview)}
   />;
 }
