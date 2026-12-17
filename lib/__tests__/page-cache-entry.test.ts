@@ -14,8 +14,12 @@ test('cached pages retain ordered payloads when the same ID is written by anothe
   assert.equal(readCachedPostPage(cache.get('/a|3'), '/a', 2, 'G1'), null);
 });
 
-test('an empty complete page is a hit and a legacy ID-only page is a miss', () => {
-  assert.deepEqual(readCachedPostPage(createCachedPostPage('/a', 2, 'G1', [], 1), '/a', 2, 'G1'), []);
+test('a verified empty page is a hit and older ambiguous empty pages are fetched again', () => {
+  const empty = createCachedPostPage('/a', 2, 'G1', [], 1);
+  const nonempty = createCachedPostPage('/a', 2, 'G1', [{ id: 'same' }], 1);
+  assert.deepEqual(readCachedPostPage(empty, '/a', 2, 'G1'), []);
+  assert.equal(readCachedPostPage({ ...empty, postsArrayVerified: undefined }, '/a', 2, 'G1'), null);
+  assert.deepEqual(readCachedPostPage({ ...nonempty, postsArrayVerified: undefined }, '/a', 2, 'G1'), [{ id: 'same' }]);
   assert.equal(readCachedPostPage({ base: '/a', page: 2, version: 'G1', postIds: ['same'], storedAt: 1, lastAccess: 1 }, '/a', 2, 'G1'), null);
 });
 

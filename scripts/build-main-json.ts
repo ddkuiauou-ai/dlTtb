@@ -14,6 +14,7 @@ import "dotenv/config";
 import fs from "fs";
 import path from "path";
 import { db } from "../lib/db";
+import { postMedia } from "../lib/media-categories";
 import { posts, postImages, postEmbeds, clusterTrends, clusters, clusterPosts, sites, postEnrichment, postComments } from "../lib/schema";
 import { and, desc, eq, inArray, gt } from "drizzle-orm";
 import { sql, type SQL } from "drizzle-orm";
@@ -32,12 +33,11 @@ const RANGE_TO_MIN: Record<string, number> = { "3h": 180, "6h": 360, "24h": 1440
 const WINDOW_MINUTES = RANGE_TO_MIN[RANGE] ?? 1440;
 type SectionMode = "fresh" | "trending" | "top" | "ranked" | "category";
 const MODE = SECTION as SectionMode;
-const SINCE = new Date(Date.now() - WINDOW_MINUTES * 60 * 1000);
+const UNTIL = new Date();
+const SINCE = new Date(UNTIL.getTime() - WINDOW_MINUTES * 60_000);
 
 const RANGE_TO_INTERVAL: Record<string, string> = { "3h": "3 hours", "6h": "6 hours", "24h": "24 hours", "1w": "7 days" };
 const INTERVAL_LITERAL = RANGE_TO_INTERVAL[RANGE] ?? "24 hours";
-const FRESH_WEIGHT_BY_RANGE: Record<string, number> = { "3h": 10, "6h": 8, "24h": 6, "1w": 4 };
-const FRESH_DECAY_HOURS = 24; // decay constant for recent-activity boost
 
 // ===== 타입 =====
 type PostRow = typeof posts.$inferSelect;
@@ -189,6 +189,8 @@ async function loadClusterSizesByPostIds(ids: string[]) {
   return m;
 }
 
+type MediaFlags = { hasYouTube: boolean; hasVideo: boolean; hasX: boolean };
+
 async function hydrateThumbnails(rows: Row[]) {
   const ids = rows.map((r) => r.id);
   if (ids.length === 0) return {
@@ -196,10 +198,10 @@ async function hydrateThumbnails(rows: Row[]) {
     ytMap: new Map<string, string>(),
     ytUrlMap: new Map<string, string>(),
     mp4UrlMap: new Map<string, string>(),
-    xMap: new Map<string, boolean>(),
+    mediaMap: new Map<string, MediaFlags>(),
   };
 
-  const [images, youtubeEmbeds, videoEmbeds, xEmbeds] = await Promise.all([
+  const [images, youtubeEmbeds, videoEmbeds, mediaRows] = await Promise.all([
     db
       .select({ postId: postImages.postId, url: postImages.url })
       .from(postImages)
@@ -213,9 +215,13 @@ async function hydrateThumbnails(rows: Row[]) {
       .from(postEmbeds)
       .where(and(inArray(postEmbeds.postId, ids), sql`LOWER(${postEmbeds.type}) IN ('video', 'mp4')`)),
     db
-      .select({ postId: postEmbeds.postId })
-      .from(postEmbeds)
-      .where(and(inArray(postEmbeds.postId, ids), sql`LOWER(${postEmbeds.type}) = 'x'`)),
+      .select({
+        id: posts.id,
+        ...postMedia("posts"),
+        hasX: sql<boolean>`EXISTS(SELECT 1 FROM post_embeds e WHERE e.post_id = posts.id AND lower(e.type) = 'x')`,
+      })
+      .from(posts)
+      .where(inArray(posts.id, ids)),
   ]);
 
   const imagesMap = new Map<string, string>();
@@ -232,11 +238,8 @@ async function hydrateThumbnails(rows: Row[]) {
   for (const e of videoEmbeds) {
     if (!mp4UrlMap.has(e.postId) && e.url) mp4UrlMap.set(e.postId, e.url);
   }
-  const xMap = new Map<string, boolean>();
-  for (const e of xEmbeds) {
-    if (!xMap.has(e.postId)) xMap.set(e.postId, true);
-  }
-  return { imagesMap, ytMap, ytUrlMap, mp4UrlMap, xMap };
+  const mediaMap = new Map(mediaRows.map(row => [row.id, row]));
+  return { imagesMap, ytMap, ytUrlMap, mp4UrlMap, mediaMap };
 }
 
 function mapToClientPost(
@@ -245,8 +248,9 @@ function mapToClientPost(
   ytMap: Map<string, string>,
   ytUrlMap?: Map<string, string>,
   mp4UrlMap?: Map<string, string>,
-  xMap?: Map<string, boolean>,
+  mediaMap?: Map<string, MediaFlags>,
 ) {
+  const media = mediaMap?.get(row.id);
   const ytUrl = ytUrlMap?.get(row.id);
   const mp4Url = mp4UrlMap?.get(row.id);
   const hoverPlayerKind = ytUrl ? "youtube" : mp4Url ? "mp4" : undefined;
@@ -267,8 +271,9 @@ function mapToClientPost(
     thumbnail: ytMap.get(row.id) || imagesMap.get(row.id) || "/placeholder.svg",
     content: row.content ?? "",
     clusterSize: Number(row._clusterSize ?? 1),
-    hasYouTube: !!(ytMap && ytMap.get(row.id)),
-    hasX: !!(xMap && xMap.get(row.id)),
+    hasYouTube: media?.hasYouTube ?? false,
+    hasVideo: media?.hasVideo ?? false,
+    hasX: media?.hasX ?? false,
     hoverPlayerKind,
     hoverPlayerUrl,
   };
@@ -319,12 +324,12 @@ async function fetchClusterPage(offset: number) {
     .where(inArray(posts.id, ids));
 
   const repList = postsRows as Row[];
-  const { imagesMap, ytMap, ytUrlMap, mp4UrlMap, xMap } = await hydrateThumbnails(repList);
+  const { imagesMap, ytMap, ytUrlMap, mp4UrlMap, mediaMap } = await hydrateThumbnails(repList);
 
   return repList.map(r => ({
     ...r,
     _clusterSize: rows.find(x => x.repPostId === r.id)?.size ?? 1,
-  })).map(r => mapToClientPost(r, imagesMap, ytMap, ytUrlMap, mp4UrlMap, xMap));
+  })).map(r => mapToClientPost(r, imagesMap, ytMap, ytUrlMap, mp4UrlMap, mediaMap));
 }
 
 async function fetchPage(offset: number, whereClause: SQL | undefined) {
@@ -376,35 +381,19 @@ async function fetchCategoryPage(category: string, offset: number) {
   return rows as Row[];
 }
 
-// ===== Fresh score-ordered page (matches SSR fresh scoring) =====
-async function fetchFreshScorePage(offset: number, siteId?: string) {
-  const K = FRESH_WEIGHT_BY_RANGE[RANGE] ?? 6;
-  const whereSite = siteId ? `AND p.site = '${siteId.replace(/'/g, "''")}'` : "";
-  const q = `
-    WITH base AS (
-      SELECT p.id, p.url, p.title, p.site, p.comment_count AS "commentCount", p.like_count AS "likeCount",
-             p.view_count AS "viewCount", p.timestamp, p.content,
-             s.name AS "siteName",
-             COALESCE(m.hot_score, 0) AS hot30,
-             (EXTRACT(EPOCH FROM (NOW() - p.timestamp)) / 3600.0) AS age_hours
-      FROM posts p
-      LEFT JOIN sites s ON s.id = p.site AND s.board = p.board
-      LEFT JOIN mv_post_trends_30m m ON m.post_id = p.id
-      WHERE p.is_deleted = FALSE
-        AND p.timestamp >= '${SINCE.toISOString()}'::timestamp
-        ${whereSite}
-    )
-    SELECT *,
-           ((COALESCE("likeCount",0)*3 + COALESCE("commentCount",0)*2 + COALESCE("viewCount",0))
-             + LN(1+GREATEST(hot30,0)) * ${K} * EXP(- age_hours / ${FRESH_DECAY_HOURS})) AS score
-    FROM base
-    ORDER BY score DESC
-    LIMIT ${PAGE_SIZE}
-    OFFSET ${offset};
-  `;
-  const res = await db.execute<Row>(sql.raw(q));
-  const rows = (res?.rows ?? res) as Row[];
-  return rows;
+// Same deterministic chronological order as the home seed.
+async function fetchFreshPage(offset: number) {
+  const result = await db.execute<Row>(sql`
+    SELECT p.id, p.url, p.title, p.site, p.comment_count AS "commentCount", p.like_count AS "likeCount",
+           p.view_count AS "viewCount", p.timestamp, p.content, s.name AS "siteName"
+    FROM posts p
+    LEFT JOIN sites s ON s.id = p.site AND s.board = p.board
+    WHERE NOT p.is_deleted
+      AND p.timestamp BETWEEN ${SINCE.toISOString()}::timestamptz AND ${UNTIL.toISOString()}::timestamptz
+    ORDER BY p.timestamp DESC, p.id ASC
+    LIMIT ${PAGE_SIZE} OFFSET ${offset}
+  `);
+  return result.rows as Row[];
 }
 
 // ===== 빌드 로직 =====
@@ -414,15 +403,15 @@ async function buildGlobalPages(excludeIds: Set<string>, outputDirectory: string
 
   while (page <= MAX_PAGES) {
     if (MODE === "fresh") {
-      const rows = await fetchFreshScorePage(offset);
+      const rows = await fetchFreshPage(offset);
       if (rows.length === 0) break;
       const filteredRows = rows.filter(r => !excludeIds.has(r.id));
       if (filteredRows.length === 0) { offset += PAGE_SIZE; continue; }
       const ids = filteredRows.map(r => r.id);
       const csize = await loadClusterSizesByPostIds(ids);
       const augmented = filteredRows.map(r => ({ ...r, _clusterSize: csize.get(r.id) ?? 1 }));
-      const { imagesMap, ytMap, ytUrlMap, mp4UrlMap, xMap } = await hydrateThumbnails(augmented as Row[]);
-      const mapped = augmented.map((r) => mapToClientPost(r, imagesMap, ytMap, ytUrlMap, mp4UrlMap, xMap));
+      const { imagesMap, ytMap, ytUrlMap, mp4UrlMap, mediaMap } = await hydrateThumbnails(augmented as Row[]);
+      const mapped = augmented.map((r) => mapToClientPost(r, imagesMap, ytMap, ytUrlMap, mp4UrlMap, mediaMap));
       const filtered = mapped.filter((r) => !excludeIds.has(r.id));
       if (filtered.length === 0) { offset += PAGE_SIZE; continue; }
       const payload = { page, pageSize: PAGE_SIZE, range: RANGE, section: SECTION, generatedAt, posts: filtered };
@@ -455,8 +444,8 @@ async function buildGlobalPages(excludeIds: Set<string>, outputDirectory: string
         .where(inArray(posts.id, ids));
       const byId = new Map(postsRows.map(p => [p.id, p]));
       const joined: Row[] = ids.map(id => byId.get(id)).filter(Boolean) as Row[];
-      const { imagesMap, ytMap, ytUrlMap, mp4UrlMap, xMap } = await hydrateThumbnails(joined);
-      const mapped = joined.map((r) => mapToClientPost(r, imagesMap, ytMap, ytUrlMap, mp4UrlMap, xMap));
+      const { imagesMap, ytMap, ytUrlMap, mp4UrlMap, mediaMap } = await hydrateThumbnails(joined);
+      const mapped = joined.map((r) => mapToClientPost(r, imagesMap, ytMap, ytUrlMap, mp4UrlMap, mediaMap));
 
       const payload = { page, pageSize: PAGE_SIZE, range: RANGE, section: SECTION, generatedAt, posts: mapped };
       atomicWriteJson(path.join(outputDirectory, `page-${page}.json`), payload);

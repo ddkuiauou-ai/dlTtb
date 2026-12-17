@@ -2,30 +2,30 @@
  * FEEDS – ranking notes (fresh vs ranked)
  *
  * Fresh feed ("최신")
- * - Source: mv_post_trends_30m  (post_snapshots_asset 이후 10분 주기 리프레시)
- * - Fields: 30분 구간 델타와 hot_score_30m (hot_score_30m = views + 3*comments + 2*likes)
- * - Boost : fresh_boost = log1p(hot_score_30m) * 10  // 최신 섹션 가산치
- * - Goal  : 아주 가볍게 최근 스파이크를 감지. 여기서는 강한 정규화/캡을 쓰지 않음.
+ * - Newest original timestamps first. Break ties by ID and omit issues already on top.
  *
  * Ranked feed ("추천/랭킹")
  * - Source: mv_post_trends_agg  (post_trends_asset 이후 10분 주기 리프레시; 3h/6h/24h/1w 합산)
  * - Robust normalization (per range r∈{3h,6h,24h,1w}):
  *     median m_r, MAD s_r 기반 + p05/p95 클리핑
- *     z_r    = clamp( (x_r - m_r) / (1.4826*s_r + 1e-6), -3, +3 )
- *     norm_r = (z_r + 3) / 6   // [0,1] 매핑
- * - Combine : 최근 창일수록 가중치가 크도록 w_3h ≥ w_6h ≥ w_24h ≥ w_1w (정확 값은 랭킹 상수 참조)
+ *     z_r = clamp(d / (1.4826 * MAD), -5, 5). 편차가 작으면 양의 로그 차이를 최대 1까지 인정.
  * - Dynamic site cap: 사이트 편중을 줄이기 위해 사이트별 노출 상한 동적 산정, 초과분은 "최하 점수"부터 제거
  * - Cooldown: 최근 노출(≈12h)에는 페널티/억제, 20분 이상 공백이면 연속 카운트 리셋
- * - Final score(개념): score = Σ_r w_r * norm_r  → 쿨다운/사이트캡 후 정렬
+ * - 양수 점수만 시간·댓글 깊이로 감쇠한다. 동점은 활동 시각과 글 ID로 정한다.
  *
  * Notes
  * - MV들은 “최종 랭킹”을 계산하지 않고, 빠르게 읽을 재료를 준비한다.
  * - 가중치/캡/쿨다운 상수를 바꿨다면, 이 헤더 주석도 같이 업데이트할 것.
  */
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
+import { cache } from "react";
 import { db } from "./db";
+import { previewListFilter } from "./home-preview";
+import { kananaCategories } from "./kanana-categories";
+import { displayCategories, postMedia } from "./media-categories";
+import { getHomeReaderHttpUrl } from "./home-reader";
 import { normalizeCrawledHtml } from "./html-normalize";
-import type { Post, Range } from "./types";
+import type { HomeIssueMember, Post, Range } from "./types";
 import {
   posts,
   postImages,
@@ -82,14 +82,14 @@ export function buildRankedCandidatesQuery(
              a.view_delta, a.comment_delta, a.like_delta
       FROM mv_post_trends_agg a
       JOIN posts p ON p.id = a.post_id
-      WHERE a.range_label = ${rangeLabel}
+      WHERE a.range_label = ${rangeLabel} AND a.window_end <= NOW()
         AND a.window_end >= NOW() - INTERVAL '${sql.raw(intervalLiteral)}'
     ),
     rate AS (
       SELECT site, post_id, activity_ts,
-             (view_delta    / NULLIF(${epochInSeconds},0)) * 60.0 AS view_rate,
-             (comment_delta / NULLIF(${epochInSeconds},0)) * 60.0 AS comment_rate,
-             (like_delta    / NULLIF(${epochInSeconds},0)) * 60.0 AS like_rate
+             60.0 * view_delta / NULLIF(${epochInSeconds},0) AS view_rate,
+             60.0 * comment_delta / NULLIF(${epochInSeconds},0) AS comment_rate,
+             60.0 * like_delta / NULLIF(${epochInSeconds},0) AS like_rate
       FROM agg
     ),
     xr AS (
@@ -128,17 +128,19 @@ export function buildRankedCandidatesQuery(
     ),
     z AS (
       SELECT d.post_id, d.site, d.activity_ts,
-             d.d_view    / NULLIF(GREATEST(m.mad_v*1.4826, 0.001),0.001)   AS z_view,
-             d.d_comment / NULLIF(GREATEST(m.mad_c*1.4826, 0.001),0.001)   AS z_comment,
-             d.d_like    / NULLIF(GREATEST(m.mad_l*1.4826, 0.001),0.001)   AS z_like
+             CASE WHEN m.mad_v * 1.4826 > 0.001 THEN d.d_view / (m.mad_v * 1.4826)
+                  ELSE LEAST(1, GREATEST(0, d.d_view)) END AS z_view,
+             CASE WHEN m.mad_c * 1.4826 > 0.001 THEN d.d_comment / (m.mad_c * 1.4826)
+                  ELSE LEAST(1, GREATEST(0, d.d_comment)) END AS z_comment,
+             CASE WHEN m.mad_l * 1.4826 > 0.001 THEN d.d_like / (m.mad_l * 1.4826)
+                  ELSE LEAST(1, GREATEST(0, d.d_like)) END AS z_like
       FROM dev d JOIN mad m USING(site)
     ),
     score AS (
       SELECT z.post_id, z.activity_ts,
              (1.0*LEAST(GREATEST(z_view,   -5), 5)
             + 2.0*LEAST(GREATEST(z_comment,-5), 5)
-            + 1.5*LEAST(GREATEST(z_like,   -5), 5))*
-           EXP(- EXTRACT(EPOCH FROM (NOW()-z.activity_ts))/3600.0 / 6.0) AS base
+            + 1.5*LEAST(GREATEST(z_like,   -5), 5)) AS base
       FROM z
     ),
     penalty AS (
@@ -156,13 +158,15 @@ export function buildRankedCandidatesQuery(
         AND pr.suppressed_until >= NOW()
     )
     SELECT p.id, p.site, p.title, p.comment_count, p.like_count, p.view_count, p.timestamp,
-           (s.base * COALESCE(pe.depth_penalty,1.0)) AS score
+           CASE WHEN s.base > 0 THEN s.base * COALESCE(pe.depth_penalty,1.0)
+             * EXP(-EXTRACT(EPOCH FROM (NOW()-s.activity_ts))/21600.0)
+             ELSE s.base END AS score
     FROM score s
     JOIN posts p ON p.id = s.post_id
     LEFT JOIN penalty pe ON pe.post_id = p.id
     WHERE p.is_deleted = FALSE
       AND p.id NOT IN (SELECT post_id FROM cooldown)
-    ORDER BY score DESC
+    ORDER BY score DESC, s.activity_ts DESC, p.id
     LIMIT ${limit}
   `;
 }
@@ -370,7 +374,7 @@ const CLUSTER_ROTATION_MAX_CONSECUTIVE = 3;
 const CLUSTER_ROTATION_COOLDOWN_HOURS = 24;
 const CLUSTER_ROTATION_CONSEC_RESET_MINUTES = 20;
 
-async function recordHomeRotation(
+export async function recordHomeRotation(
   range: Range,
   selections: Array<{ id: string; clusterId?: string; score: number }>,
 ) {
@@ -454,14 +458,16 @@ async function recordPostRotation(range: "3h" | "6h" | "24h" | "1w", selections:
   }
 }
 
-export async function getSites() {
+export const getSites = cache(async () => {
   // 전체 사이트 목록 조회 (활성화된 것만)
   return db.select({
     id: sites.id,
     board: sites.board,
     name: sites.name,
+    // DB 마이그레이션 전에는 기존 사이트 이름으로 표시한다.
+    shortName: sql<string | null>`to_jsonb(${sites})->>'short_name'`,
   }).from(sites).where(eq(sites.isActive, true));
-}
+});
 
 export async function getRecentPosts(limit = 20) {
   // 최신 게시글 N개 조회 (삭제된 글 제외)
@@ -499,9 +505,9 @@ export async function getAllPostIds() {
   return rows.map((row) => row.id);
 }
 
-export async function getPostDetail(id: string) {
+export async function getPostDetail(id: string, reader: Pick<typeof db, "select"> = db) {
   // 기본 본문 + 사이트/LLM enrichment
-  const [row] = await db
+  const [row] = await reader
     .select({
       id: posts.id,
       postId: posts.postId,
@@ -518,7 +524,8 @@ export async function getPostDetail(id: string) {
       likeCount: posts.likeCount,
       viewCount: posts.viewCount,
       siteName: sites.name,
-      categories: postEnrichment.fusedCategories,
+      ...postMedia("posts"),
+      categories: sql<string[]>`COALESCE(${kananaCategories(sql`${posts.id}`)}, ${postEnrichment.fusedCategories}, '[]'::jsonb)`,
       keywords: postEnrichment.fusedKeywords,
     })
     .from(posts)
@@ -536,15 +543,15 @@ export async function getPostDetail(id: string) {
   };
 
   // 이미지/임베드/댓글
-  const images = await db.select().from(postImages).where(eq(postImages.postId, id));
-  const embeds = await db.select().from(postEmbeds).where(eq(postEmbeds.postId, id));
-  const comments = await db
+  const images = await reader.select().from(postImages).where(eq(postImages.postId, id));
+  const embeds = await reader.select().from(postEmbeds).where(eq(postEmbeds.postId, id));
+  const comments = await reader
     .select()
     .from(postComments)
     .where(and(eq(postComments.postId, id), eq(postComments.isDeleted, false)))
     .orderBy(desc(postComments.timestamp));
 
-  const imageEnrichments = await db.select().from(postImageEnrichment).where(eq(postImageEnrichment.postId, id));
+  const imageEnrichments = await reader.select().from(postImageEnrichment).where(eq(postImageEnrichment.postId, id));
 
   const processedContentHtml = row.contentHtml;
 
@@ -605,20 +612,21 @@ export async function getPostDetail(id: string) {
   }
 
   // 클러스터 정보(있다면 멤버 목록 포함)
-  const [clusterInfo] = await db
+  const [clusterInfo] = await reader
     .select({ clusterId: clusterPosts.clusterId })
     .from(clusterPosts)
     .where(eq(clusterPosts.postId, id))
     .limit(1);
   const clusterId: string | null = clusterInfo?.clusterId ?? null;
 
-  let clusterMembers: Array<{ id: string; title: string; site: string; siteName?: string | null; timestamp: string }> = [];
+  let clusterMembers: Array<{ id: string; title: string; site: string; siteName?: string | null; timestamp: string; url: string | null }> = [];
   if (clusterId) {
-    const mRes = await db
+    const mRes = await reader
       .select({
         id: posts.id,
         title: posts.title,
         site: posts.site,
+        url: posts.url,
         timestamp: posts.timestamp,
         siteName: sites.name,
         pri: sql<number>`CASE WHEN ${clusterPosts.isRepresentative} THEN 0 ELSE 1 END`,
@@ -635,6 +643,7 @@ export async function getPostDetail(id: string) {
       title: r.title,
       site: r.site,
       siteName: r.siteName,
+      url: getHomeReaderHttpUrl(r.url),
       timestamp: typeof r.timestamp === "string" ? r.timestamp : r.timestamp?.toISOString?.() ?? "",
     }));
   }
@@ -645,7 +654,7 @@ export async function getPostDetail(id: string) {
     images,
     embeds,
     comments: nestedComments,
-    categories: safePost.categories ?? [],
+    categories: displayCategories(safePost.categories ?? [], safePost),
     keywords: safePost.keywords ?? [],
     clusterId,
     clusterMembers,
@@ -659,7 +668,7 @@ export async function getRelatedPosts(postId: string, limit = 8) {
   const q = sql`
     WITH me AS (
       SELECT p.id, p.site, p.board,
-             COALESCE(pe.fused_categories,'[]'::jsonb) AS categories,
+             COALESCE(${kananaCategories(sql`p.id`)}, pe.fused_categories, '[]'::jsonb) AS categories,
              COALESCE(pe.fused_keywords,'[]'::jsonb)   AS keywords
       FROM posts p
       LEFT JOIN post_enrichment pe ON pe.post_id = p.id
@@ -674,7 +683,7 @@ export async function getRelatedPosts(postId: string, limit = 8) {
     cand AS (
       SELECT p.id, p.title, p.site, p.board, p.timestamp,
              s.name AS site_name,
-             COALESCE(pe.fused_categories,'[]'::jsonb) AS categories,
+             COALESCE(${kananaCategories(sql`p.id`)}, pe.fused_categories, '[]'::jsonb) AS categories,
              COALESCE(pe.fused_keywords,'[]'::jsonb)   AS keywords
       FROM posts p
       LEFT JOIN post_enrichment pe ON pe.post_id = p.id
@@ -734,7 +743,7 @@ export async function hydratePosts(ids: string[]) {
       content: posts.content,
       clusterId: clusterPosts.clusterId,
       clusterSize: clusters.size,
-      hasYouTube: sql<boolean>`EXISTS(SELECT 1 FROM ${postEmbeds} e WHERE e.post_id = ${posts.id} AND e.type = 'youtube')`,
+      ...postMedia("posts"),
       hasX: sql<boolean>`EXISTS(SELECT 1 FROM ${postEmbeds} e WHERE e.post_id = ${posts.id} AND e.type = 'X')`,
       yt_thumb: sql<string>`(SELECT e.thumbnail FROM ${postEmbeds} e WHERE e.post_id = ${posts.id} AND e.type = 'youtube' AND e.thumbnail IS NOT NULL ORDER BY (CASE WHEN POSITION(e.url IN COALESCE(${posts.content}, '')) > 0 THEN 0 ELSE 1 END), (e.thumbnail IS NULL), e.url ASC LIMIT 1)`,
       yt_url: sql<string>`(SELECT e.url FROM ${postEmbeds} e WHERE e.post_id = ${posts.id} AND e.type = 'youtube' ORDER BY (CASE WHEN POSITION(e.url IN COALESCE(${posts.content}, '')) > 0 THEN 0 ELSE 1 END), (e.thumbnail IS NULL), e.url ASC LIMIT 1)`,
@@ -785,6 +794,7 @@ export async function hydratePosts(ids: string[]) {
       content: r.content ?? null,
       embed: hoverPlayerKind && hoverPlayerUrl ? { type: hoverPlayerKind, url: hoverPlayerUrl } : undefined,
       hasYouTube: r.hasYouTube,
+      hasVideo: r.hasVideo,
       hasX: r.hasX,
       hoverPlayerKind,
       hoverPlayerUrl,
@@ -806,6 +816,7 @@ type GetMainPagePostsOptions = {
   perSiteCap?: number;
   mode?: "ranked" | "fresh";
   excludeIds?: string[];
+  excludeClusterIds?: string[];
   forcedPostIds?: string[];
 };
 
@@ -831,6 +842,7 @@ async function _getMainPagePostsRanked({
   pageSize = 30,
   perSiteCap = 6,
   excludeIds = [],
+  excludeClusterIds = [],
   forcedPostIds = [],
 }: Omit<GetMainPagePostsOptions, "mode">) {
   const intervalLiteral = RANGE_TO_INTERVAL[range] ?? "24 hours";
@@ -838,7 +850,7 @@ async function _getMainPagePostsRanked({
   const forcedSet = new Set(forcedPostIds);
 
   // 1) 기본 후보군 가져오기 (버퍼를 크게 잡고, 나중에 중복 제거/캡 적용)
-  const base = await fetchRankedCandidates(intervalLiteral, pageSize * 8, range);
+  const base = await fetchRankedCandidates(intervalLiteral, Math.max(36, pageSize) * 8, range);
   const rows = base.filter((r) => !excludeSet.has(r.id));
   try { console.log(`[getMainPagePosts][ranked ${range}] base=${base.length} afterExclude=${rows.length}`); } catch { }
 
@@ -895,7 +907,7 @@ async function _getMainPagePostsRanked({
   ]);
 
   // 3) 클러스터별 중복 제거 (클러스터당 가장 점수 높은 글만 남김), 쿨다운된 클러스터 제거
-  const takenCluster = new Set<string>();
+  const takenCluster = new Set(excludeClusterIds);
   const dedup: typeof rowsMerged = [];
   for (const r of rowsMerged) {
     const meta = cmap.get(r.id);
@@ -906,7 +918,7 @@ async function _getMainPagePostsRanked({
       takenCluster.add(meta.clusterId);
     }
     dedup.push(r);
-    if (dedup.length >= pageSize * 3) break;
+    if (dedup.length >= Math.max(36, pageSize) * 3) break;
   }
 
   // 4) 동적 캡 계산 및 인터리빙
@@ -915,112 +927,49 @@ async function _getMainPagePostsRanked({
   const inter = interleaveWithCaps(dedup, pageSize, caps);
   const selected = inter.slice(0, pageSize);
 
-  // 5) 선택된 게시물에 대한 로테이션 기록
-  const selIds = selected.map((r) => r.id);
-  await recordHomeRotation(range, selected.map(({ id, score }) => ({
+  // Record only the rendered selection. A deleted post can disappear during hydration.
+  const hydrated = await hydratePosts(selected.map(r => r.id));
+  const included = new Set(hydrated.map(r => r.id));
+  await recordHomeRotation(range, selected.filter(r => included.has(r.id)).map(({ id, score }) => ({
     id, score, clusterId: cmap.get(id)?.clusterId,
   })));
-
-  // 6) UI에 필요한 전체 데이터 하이드레이션
-  try { console.log(`[getMainPagePosts][ranked ${range}] final=${selected.length}`); } catch { }
-  return hydratePosts(selIds);
+  return hydrated;
 }
 
-/**
- * [HELPER] fresh 모드의 메인 페이지 게시글을 가져옵니다.
- * 최신 트렌드 점수를 기반으로 하며, 클러스터 중복 제거 및 사이트 캡을 적용합니다.
- */
+// Latest is chronological. Popularity and site balancing belong to ranked sections.
+export async function uniqueLatestIds(ids: string[], excludeIds: string[] = [], excludeClusterIds: string[] = []) {
+  // Preserve the chronological SQL order while skipping top cards and repeated issues.
+  const excluded = new Set(excludeIds);
+  const seen = new Set(excludeClusterIds);
+  const clusters = await loadClusterMap(ids);
+  return ids.filter(id => {
+    if (excluded.has(id)) return false;
+    const cluster = clusters.get(id)?.clusterId;
+    if (!cluster) return true;
+    if (seen.has(cluster)) return false;
+    seen.add(cluster);
+    return true;
+  });
+}
+
 async function _getMainPagePostsFresh({
-  range = "24h",
-  pageSize = 30,
-  perSiteCap = 6,
-  excludeIds = [],
-  forcedPostIds = [],
+  range = "24h", pageSize = 30, excludeIds = [], excludeClusterIds = [], forcedPostIds = [],
 }: Omit<GetMainPagePostsOptions, "mode">) {
   const hours = RANGE_TO_HOURS[range] ?? 24;
-  const excludeSet = new Set(excludeIds);
-  const forcedSet = new Set(forcedPostIds);
-
-  const FRESH_K_BY_RANGE: Record<string, number> = { '3h': 10, '6h': 8, '24h': 6, '1w': 4 };
-  const K = FRESH_K_BY_RANGE[range] ?? 6;
-  const DECAY = 24; // hours
-
-  const q = sql`
-    WITH base AS (
-      SELECT p.id, p.title, p.site, p.comment_count, p.like_count, p.view_count, p.timestamp,
-             s.name AS site_name, s.board_name,
-             p.content,
-             COALESCE(m.hot_score, 0) AS hot30,
-             (EXTRACT(EPOCH FROM (NOW() - p.timestamp)) / 3600.0) AS age_hours
-      FROM posts p
-      LEFT JOIN sites s ON s.id = p.site AND s.board = p.board
-      LEFT JOIN mv_post_trends_30m m ON m.post_id = p.id
-      WHERE p.is_deleted = FALSE
-        AND p.timestamp >= NOW() - INTERVAL \'${sql.raw(`${hours} hours`)}\'
-    )
-    SELECT *,
-           ((COALESCE(like_count,0)*3 + COALESCE(comment_count,0)*2 + COALESCE(view_count,0))
-            + LN(1+GREATEST(hot30,0)) * ${K} * EXP(- age_hours / ${DECAY})) AS score
-    FROM base
-    ORDER BY score DESC
-    LIMIT ${pageSize * 8}
-  `;
-  const res = await db.execute(q);
-  const fresh = (res?.rows ?? res) as Array<{
-    id: string;
-    title: string | null;
-    site: string;
-    comment_count: number | null;
-    like_count: number | null;
-    view_count: number | null;
-    timestamp: string;
-    site_name: string | null;
-    board_name: string | null;
-    content: string | null;
-    hot30: number;
-    age_hours: number;
-    score: number;
-  }>;
-  const freshRows = fresh.filter((r) => !excludeSet.has(r.id));
-  try { console.log(`[getMainPagePosts][fresh ${range}] base=${fresh.length} afterExclude=${freshRows.length}`); } catch { }
-
-  // 클러스터 중복 제거 (쿨다운 없이 다양성만 확보)
-  const cmap = await loadClusterMap(freshRows.map((r) => r.id));
-  const seenC = new Set<string>();
-  let dedupFresh: Array<{ id: string; site: string; score: number }> = [];
-  for (const r of freshRows) {
-    const meta = cmap.get(r.id);
-    if (meta?.clusterId) {
-      if (seenC.has(meta.clusterId)) continue;
-      seenC.add(meta.clusterId);
-    }
-    dedupFresh.push({ id: r.id, site: r.site, score: r.score });
-    if (dedupFresh.length >= pageSize * 3) break;
-  }
-
-  // 강제 포함 게시물 주입
-  if (forcedSet.size > 0) {
-    const qf = sql`
-      SELECT p.id, p.site, ${FEED_CONST.FORCED_SCORE}::float8 AS score
-      FROM posts p
-      WHERE ${inArray(posts.id, [...forcedSet])} AND p.is_deleted = FALSE
-    `;
-    const rf = await db.execute(qf);
-    const forcedSmall = (rf?.rows ?? rf) as Array<{ id: string; site: string; score: number }>;
-
-    const map = new Map<string, { id: string; site: string; score: number }>();
-    for (const r of [...forcedSmall, ...dedupFresh]) {
-      const prev = map.get(r.id);
-      if (!prev || (r.score ?? 0) > (prev.score ?? 0)) map.set(r.id, r);
-    }
-    dedupFresh = [...map.values()].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
-  }
-
-  const caps = computeDynamicCaps(dedupFresh, pageSize, perSiteCap);
-  const inter = interleaveWithCaps(dedupFresh, pageSize, caps);
-  const selIds = inter.slice(0, pageSize).map((r) => r.id);
-  try { console.log(`[ getMainPagePosts][fresh ${range}] dedup=${dedupFresh.length} final=${selIds.length}`); } catch { }
-  return hydratePosts(selIds);
+  const result = await db.execute(sql`
+    SELECT p.id FROM posts p
+    WHERE NOT p.is_deleted
+      ${previewListFilter()}
+      AND p.timestamp BETWEEN NOW() - ${hours} * INTERVAL '1 hour' AND NOW()
+    ORDER BY p.timestamp DESC, p.id ASC
+    LIMIT ${pageSize * 8 + excludeIds.length}
+  `);
+  const ordered = (result.rows as Array<{ id: string }>).map(r => r.id);
+  const forced = new Set(forcedPostIds);
+  const ids = forced.size
+    ? [...ordered.filter(id => forced.has(id)), ...ordered.filter(id => !forced.has(id))]
+    : ordered;
+  return hydratePosts((await uniqueLatestIds(ids, excludeIds, excludeClusterIds)).slice(0, pageSize));
 }
 
 /**
@@ -1072,11 +1021,13 @@ export async function getClusterTopPosts({
   pageSize = 30,
   perSiteCap = 6,
   excludeIds = [],
+  excludeClusterIds = [],
 }: {
   range?: "3h" | "6h" | "24h" | "1w";
   pageSize?: number;
   perSiteCap?: number;
   excludeIds?: string[];
+  excludeClusterIds?: string[];
 } = {}) {
   const intervalLiteral = RANGE_TO_INTERVAL[range] ?? "24 hours";
   const excludeSet = new Set(excludeIds || []);
@@ -1107,13 +1058,13 @@ export async function getClusterTopPosts({
       p.like_count         AS "likeCount",
       p.timestamp,
       s.name               AS "siteName",
-      f.hot                AS score
+      f.hot::float8        AS score
     FROM filtered f
     JOIN clusters c ON c.id = f.cluster_id
     JOIN posts p ON p.id = c.representative_post_id
     LEFT JOIN sites s ON s.id = p.site AND s.board = p.board
     WHERE p.is_deleted = FALSE
-    ORDER BY f.hot DESC
+    ORDER BY f.hot DESC, c.id
     LIMIT ${BATCH};
   `;
   const res = await db.execute(q);
@@ -1125,7 +1076,7 @@ export async function getClusterTopPosts({
     like_count: number | null;
     timestamp: string;
     site_name: string | null;
-    hot: number;
+    score: number;
     cluster_id: string;
     cluster_size: number;
   }>;
@@ -1140,7 +1091,8 @@ export async function getClusterTopPosts({
   }
 
   // 교차 섹션 중복 제거 후, 사이트 비례 인터리빙
-  const filteredRows = rows.filter((r) => !excludeSet.has(r.id));
+  const excludedClusters = new Set(excludeClusterIds);
+  const filteredRows = rows.filter((r) => !excludeSet.has(r.id) && !excludedClusters.has(r.cluster_id));
   const droppedByExclude = rows.length - filteredRows.length;
 
   try {
@@ -1155,7 +1107,6 @@ export async function getClusterTopPosts({
     ...r,
     clusterId: r.cluster_id,
     clusterSize: r.cluster_size,
-    score: r.hot,
   }));
   const picked = interleaveProportionalCap(filtered, pageSize, perSiteCap);
 
@@ -1170,18 +1121,48 @@ export async function getClusterTopPosts({
   const ids = picked.map((r) => r.id);
   if (ids.length === 0) return [];
 
-  await recordHomeRotation(range, picked);
-
   const hydrated = await hydratePosts(ids);
-  const hmap = new Map(hydrated.map((h) => [h.id, h]));
-  return picked.map((p) => {
-    const hydratedPost = hmap.get(p.id);
-    if (!hydratedPost) {
-      // If hydration failed, skip this post
-      return null;
-    }
-    return hydratedPost;
-  }).filter((p): p is NonNullable<typeof p> => p !== null);
+  const included = new Set(hydrated.map(r => r.id));
+  await recordHomeRotation(range, picked.filter(r => included.has(r.id)));
+  const clusterByPost = new Map(picked.map(row => [row.id, row]));
+  return hydrated.map(post => {
+    const issue = clusterByPost.get(post.id);
+    return issue ? { ...post, clusterId: issue.cluster_id, clusterSize: issue.cluster_size } : post;
+  });
+}
+
+export async function getHomeIssueMembers(
+  issues: readonly { clusterId: string; range: "24h" | "1w" }[],
+  previewIds?: ReadonlySet<string>,
+): Promise<Map<string, HomeIssueMember[]>> {
+  const grouped = new Map<string, HomeIssueMember[]>();
+  if (issues.length === 0 || previewIds?.size === 0) return grouped;
+
+  const requested = sql.join(issues.map(({ clusterId, range }) => sql`(${clusterId}::uuid, ${range}::text)`), sql`, `);
+  const { rows } = await db.execute<Omit<HomeIssueMember, "url"> & { clusterId: string; url: string }>(sql`
+    WITH selected_home_issues (cluster_id, window_label) AS (VALUES ${requested})
+    SELECT issue.cluster_id::text AS "clusterId", p.id, p.title, p.site AS "communityId",
+           s.name AS "communityLabel", p.url
+    FROM selected_home_issues issue
+    JOIN cluster_posts cp ON cp.cluster_id = issue.cluster_id
+    JOIN posts p ON p.id = cp.post_id
+    LEFT JOIN sites s ON s.id = p.site AND s.board = p.board
+    WHERE p.is_deleted = FALSE
+      ${previewIds ? sql`AND p.id = ANY(${sql.param([...previewIds])}::text[])` : sql``}
+      AND NOT EXISTS (
+        SELECT 1 FROM post_rotation pr
+        WHERE pr.post_id = p.id AND pr.window_label = issue.window_label AND pr.suppressed_until >= NOW()
+      )
+    ORDER BY issue.cluster_id, cp.is_representative DESC NULLS LAST, p.timestamp DESC, p.id
+  `);
+  for (const { clusterId, ...member } of rows) {
+    const list = grouped.get(clusterId) ?? [];
+    // The caller also applies the preview boundary to already-hydrated candidates.
+    if (previewIds && !previewIds.has(member.id)) continue;
+    list.push({ ...member, url: getHomeReaderHttpUrl(member.url) });
+    grouped.set(clusterId, list);
+  }
+  return grouped;
 }
 
 // 24h home stats for SSG (posts / comments / active unique commenters)
@@ -1325,6 +1306,7 @@ async function getPostsBy(
     FROM posts p
     ${whereClause}
     AND p.is_deleted = FALSE
+    ${previewListFilter()}
     AND p.timestamp >= NOW() - INTERVAL \'${sql.raw(intervalLiteral)}\'
     ORDER BY p.timestamp DESC, p.id ASC
     LIMIT ${pageSize}
@@ -1359,9 +1341,17 @@ export async function getPostsByCategory(
   category: string,
   options: { page: number; pageSize: number; range?: "3h" | "6h" | "24h" | "1w" },
 ) {
+  return getPostsBy(options, categoryWhere(category));
+}
+
+export function categoryWhere(category: string): SQL {
   const base = (category || '').toLowerCase();
+  if (base === 'all') return sql`WHERE 1=1`;
+  if (base === 'video' || base === '동영상') return sql`WHERE ${postMedia("p").hasVideo}`;
+  if (base === 'youtube' || base === '유튜브') return sql`WHERE ${postMedia("p").hasYouTube}`;
   const aliasMap: Record<string, string[]> = {
     'news': ['news', '뉴스'], 'humor': ['humor', '유머'], 'info': ['info', '정보'],
+    'moving': ['moving', '감동'], 'game': ['game', '게임'],
     'qna': ['question', '질문'], 'review': ['review', '후기'], 'debate': ['debate', '토론'],
     'back': ['back', '후방'], 'zzal': ['zzal', '짤'], 'politics': ['politics', '정치'],
     'shopping': ['shopping', '쇼핑'], 'etc': ['etc', '기타'], 'sports': ['sports', 'sport', '스포츠'],
@@ -1378,16 +1368,17 @@ export async function getPostsByCategory(
 
   const where = sql`
     LEFT JOIN post_enrichment pe ON pe.post_id = p.id
+    CROSS JOIN LATERAL (SELECT ${kananaCategories(sql`p.id`)} AS labels OFFSET 0) decision
     WHERE (
       EXISTS (
         SELECT 1
-        FROM jsonb_array_elements_text(COALESCE(pe.fused_categories,'[]'::jsonb)) AS x(v)
+        FROM jsonb_array_elements_text(COALESCE(decision.labels,pe.fused_categories,'[]'::jsonb)) AS x(v)
         WHERE ${inClause}
       )
-      OR (${orLikes})
+      OR (decision.labels IS NULL AND (${orLikes}))
     )
   `;
-  return getPostsBy(options, where);
+  return where;
 }
 
 // Convenience helper for SSG: first page of the "news" category
@@ -1396,32 +1387,9 @@ export async function getNewsFirstPage(pageSize = 20) {
 }
 
 export async function getPostsWithVideo(options: { page: number; pageSize: number; range?: "3h" | "6h" | "24h" | "1w" }) {
-  const where = sql`
-    WHERE EXISTS (
-      SELECT 1 FROM post_embeds e
-      WHERE e.post_id = p.id
-        AND (
-          e.type = 'youtube'
-          OR (e.type = 'X' AND e.video_id IS NOT NULL)
-          OR e.type = 'video'
-          OR e.url ILIKE '%.mp4'
-          OR e.url ILIKE '%.gif'
-        )
-    )
-  `;
-  return getPostsBy(options, where);
+  return getPostsByCategory("video", options);
 }
 
 export async function getPostsByYouTube(options: { page: number; pageSize: number; range?: "3h" | "6h" | "24h" | "1w" }) {
-  const where = sql`
-    WHERE EXISTS (
-      SELECT 1 FROM post_embeds e
-      WHERE e.post_id = p.id
-        AND (
-          e.type = 'youtube'
-          )
-
-    )
-  `;
-  return getPostsBy(options, where);
+  return getPostsByCategory("youtube", options);
 }

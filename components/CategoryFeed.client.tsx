@@ -1,143 +1,125 @@
 'use client';
 
-import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import PostGrid from "@/components/post-grid";
-import type { Post, Range } from "@/lib/types";
 import { FeedControls } from "@/components/feed-controls";
-import { ViewMode } from "@/lib/feed-prefs";
+import InfinitePostList from "@/components/infinite-post-list";
+import { PostListProvider } from "@/context/post-list-context";
+import type { ReadFilter, ViewMode } from "@/lib/feed-prefs";
+import { getManifest } from "@/lib/idb-cache";
+import { ALL_RANGES, type Post, type Range } from "@/lib/types";
 
 interface CategoryFeedProps {
   initialPosts: Post[];
   category: string;
   categoryLabel: string;
-  initialRange: string;
+  initialRange: Range;
+  preview?: boolean;
 }
 
-const CATEGORY_DEFAULT_VIEW_MODES: Record<string, ViewMode> = {
-  video: 'grid',
-  zzal: 'grid',
-  humor: 'grid',
-  news: 'list',
-  info: 'list',
-  qna: 'list',
-  review: 'list',
-  debate: 'list',
-  politics: 'list',
-  shopping: 'list',
-  etc: 'list',
-  all: 'list',
-  back: 'grid',
-  game: 'grid',
-  sports: 'grid',
-  it: 'grid',
-};
+type PageResult = { base: string; posts: Post[] | null };
 
-export default function CategoryFeed({
-  initialPosts,
-  category,
-  categoryLabel,
-  initialRange,
-}: CategoryFeedProps) {
-  const router = useRouter();
-  const pathname = usePathname();
+async function loadFirstPage(base: string, signal: AbortSignal): Promise<Post[]> {
+  const response = await fetch(`${base}/page-1.json`, { signal });
+  if (response.status === 404) {
+    const manifest = await getManifest(base, { allowCached: false });
+    if (manifest?.pages === 0) return [];
+  }
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+  const data: { posts?: unknown } | null = await response.json();
+  if (!Array.isArray(data?.posts) || data.posts.some(post => !post || typeof post.id !== 'string' || !post.id)) {
+    throw new Error('Invalid category feed page');
+  }
+  return data.posts;
+}
+
+export default function CategoryFeed({ initialPosts, category, categoryLabel, initialRange, preview }: CategoryFeedProps) {
   const searchParams = useSearchParams();
+  const requestedRange = searchParams.get('range');
+  const range = ALL_RANGES.find(value => value === requestedRange) ?? initialRange;
+  const viewMode: ViewMode = searchParams.get('view') === 'grid' ? 'grid' : 'list';
+  const requestedReadFilter = searchParams.get('read');
+  const readFilter: ReadFilter = requestedReadFilter === 'read' || requestedReadFilter === 'unread' ? requestedReadFilter : 'all';
+  const jsonBase = preview ? `/api/preview-feed/${category}/${range}` : `/data/category/${category}/v1/${range}`;
 
-  const urlRange = searchParams.get('range') as Range | null;
-  const effectiveRange = urlRange || (initialRange as Range);
-  const needsFetch = urlRange && urlRange !== initialRange;
-  
-  // If URL has a range param different from initialRange, start with that range
-  // but mark posts as not yet loaded (empty array) to avoid showing wrong data
-  const [range, setRange] = useState<Range>(effectiveRange);
-  const [posts, setPosts] = useState(needsFetch ? [] : initialPosts);
-  const [isLoading, setIsLoading] = useState(needsFetch);
-  const [dataReady, setDataReady] = useState(!needsFetch);
-  const [viewMode, setViewMode] = useState<ViewMode>(CATEGORY_DEFAULT_VIEW_MODES[category] ?? 'list');
-  const [readFilter, setReadFilter] = useState<"all" | "read" | "unread">('all');
+  const [result, setResult] = useState<PageResult | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (urlRange && urlRange !== range) {
-      setRange(urlRange);
-    }
-  }, [urlRange, range]);
-
-  useEffect(() => {
-    if (range === initialRange) {
-      setPosts(initialPosts);
-      setIsLoading(false);
-      setDataReady(true);
-      return;
-    }
-
-    const fetchData = async () => {
-      setIsLoading(true);
-      setDataReady(false);
-      try {
-        const res = await fetch(`/data/category/${category}/v1/${range}/page-1.json`);
-        const data = await res.json();
-        setPosts(data.posts || []);
-        setDataReady(true);
-      } catch (error) {
-        console.error("Failed to fetch posts for range:", error);
-        setPosts([]);
-        setDataReady(false);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchData();
-  }, [range, category, initialPosts, initialRange]);
+    if (range === initialRange) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void loadFirstPage(jsonBase, signal).then(posts => {
+      if (!signal.aborted) setResult({ base: jsonBase, posts });
+    }, () => {
+      if (!signal.aborted) setResult({ base: jsonBase, posts: null });
+    });
+    return () => controller.abort();
+  }, [attempt, initialRange, jsonBase, range]);
 
   const handleRangeChange = (newRange: Range) => {
-    setRange(newRange);
-    const params = new URLSearchParams(searchParams.toString());
-    params.set('range', newRange);
-    router.push(`${pathname}?${params.toString()}`, { scroll: false });
+    if (newRange === range) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('range', newRange);
+    url.searchParams.delete('page');
+    window.history.pushState(null, '', url.pathname + url.search + url.hash);
   };
 
-  // Only recreate PostGrid when category or range changes, not when filters change
-  const gridKey = `cat:${category}|rg:${range}`;
-  const jsonBase = `/data/category/${category}/v1/${range}`;
-  const metricsKey = jsonBase;
+  const updateViewParam = (name: 'view' | 'read', value: string | null) => {
+    const url = new URL(window.location.href);
+    if (value === null) url.searchParams.delete(name);
+    else url.searchParams.set(name, value);
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  };
+
+  const currentResult = result?.base === jsonBase ? result : null;
+  const posts = range === initialRange ? initialPosts : currentResult?.posts;
+  const isLoading = range !== initialRange && currentResult === null;
 
   return (
-    <>
-      <div className="flex justify-between items-center mb-4">
-        <h1 className="text-2xl font-bold">{categoryLabel}</h1>
+    <section aria-labelledby="category-title" className="@container/feed min-w-0 space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h1 id="category-title" className="text-[17px] leading-snug font-bold tracking-tight text-foreground">{categoryLabel}</h1>
         <FeedControls
-          type="category"
-          id={category}
           range={range}
           viewMode={viewMode}
           readFilter={readFilter}
           setRange={handleRangeChange}
-          setViewMode={setViewMode}
-          setReadFilter={setReadFilter}
-          metricsKey={metricsKey}
+          setViewMode={mode => updateViewParam('view', mode === 'list' ? null : mode)}
+          setReadFilter={filter => updateViewParam('read', filter === 'all' ? null : filter)}
+          metricsKey={jsonBase}
         />
       </div>
 
       {isLoading ? (
-        <div className="text-center text-muted-foreground py-8">불러오는 중...</div>
-      ) : dataReady && posts.length > 0 ? (
-        <PostGrid
-          key={gridKey}
-          title={categoryLabel}
-          category={category}
-          initialPosts={posts}
-          layout="list"
-          listColumns={viewMode === "grid" ? "3-2-1" : "auto-2"}
-          cardLayoutOverride={viewMode === "grid" ? "grid" : "list"}
-          threeColAt="xl"
-          jsonBase={jsonBase}
-          range={range}
-          readFilter={readFilter}
-        />
+        <p role="status" className="py-2 text-sm text-muted-foreground">불러오는 중...</p>
+      ) : !posts ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm text-muted-foreground">
+          <p role="status">글을 불러오지 못했어요.</p>
+          <button type="button" className="underline underline-offset-4" onClick={() => {
+            setResult(null);
+            setAttempt(value => value + 1);
+          }}>다시 시도</button>
+        </div>
+      ) : posts.length === 0 ? (
+        <p role="status" className="py-2 text-sm text-muted-foreground">이 시간 범위에 글이 없어요.</p>
       ) : (
-        <div className="text-center text-muted-foreground py-8">데이터가 없습니다.</div>
+        <PostListProvider postIds={posts.map(post => post.id)}>
+          <InfinitePostList
+            key={jsonBase}
+            initialPosts={posts}
+            compact={viewMode === 'list'}
+            usePostReader
+            listColumns={viewMode === 'grid' ? '3-2-1' : 'auto-2'}
+            cardLayoutOverride={viewMode}
+            threeColAt="xl"
+            jsonBase={jsonBase}
+            storageKeyPrefix={`${categoryLabel} [ranked|${range}]`}
+            readFilter={readFilter}
+          />
+        </PostListProvider>
       )}
-    </>
+    </section>
   );
 }

@@ -10,6 +10,9 @@ type PostDetails = NonNullable<Awaited<ReturnType<typeof getPostDetail>>>;
 type PostSnapshotMetadata = Partial<Pick<typeof posts.$inferSelect, "contentHash" | "commentCount" | "likeCount" | "viewCount">> & {
   updatedAt?: (typeof posts.$inferSelect)["updatedAt"] | string;
   imageEnrichmentUpdatedAt?: PostDetails["imageEnrichmentUpdatedAt"];
+  categories?: PostDetails["categories"];
+  clusterId?: PostDetails["clusterId"];
+  clusterMembers?: PostDetails["clusterMembers"];
 };
 
 // ===== Helpers =====
@@ -50,6 +53,10 @@ async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T,
 // Decide if the on-disk JSON is identical enough to skip writing (incremental build)
 function isUnchanged(existing: PostSnapshotMetadata | null, incoming: PostSnapshotMetadata | null): boolean {
   if (!existing || !incoming) return false;
+  // Classification and membership can change without modifying the post.
+  if (JSON.stringify(existing.categories) !== JSON.stringify(incoming.categories)) return false;
+  if (existing.clusterId !== incoming.clusterId ||
+      JSON.stringify(existing.clusterMembers) !== JSON.stringify(incoming.clusterMembers)) return false;
   // Prefer strong keys if present; fall back to a few cheap comparators
   const keysToCheck = [
     ["contentHash", "contentHash"],

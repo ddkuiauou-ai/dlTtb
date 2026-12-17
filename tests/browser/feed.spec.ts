@@ -1,5 +1,5 @@
 import { expect, test, type Page } from 'playwright/test';
-import { FIXTURE_GENERATED_AT, makeFixturePosts } from '../../lib/testing/feed-fixture';
+import { FIXTURE_GENERATED_AT, FIXTURE_PAGE_SIZE, makeFixturePosts } from '../../lib/testing/feed-fixture';
 
 const pageErrors = new WeakMap<Page, string[]>();
 const coarseLogs = new WeakMap<Page, unknown[][]>();
@@ -328,6 +328,42 @@ test('width and column changes preserve the same reading anchor', async ({ page 
   await expect.poll(() => page.locator(`[data-virtual-feed] .post-anchor[id="${before.id}"]`).evaluate((el, top) => Math.abs(el.getBoundingClientRect().top - top), before.top)).toBeLessThanOrEqual(2);
 });
 
+test('a column change retains the partially clipped first card at zero scroll margin', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 983 });
+  await page.goto('/test-feed?top=0&columns=3', { waitUntil: 'networkidle' });
+  await expect.poll(async () => (await inspect(page)).cols).toBe(3);
+  await page.evaluate(() => window.scrollTo(0, 50));
+  const state = await assertCoverage(page);
+  expect(state.margin).toBe(0);
+  expect(state.scrollY).toBe(50);
+
+  const firstCard = page.locator('[data-virtual-feed] [data-index="0"] .post-anchor').first();
+  const before = await firstCard.evaluate(element => {
+    const { top, bottom } = element.getBoundingClientRect();
+    return { id: element.id, top, bottom };
+  });
+  expect(before.top).toBeLessThan(0);
+  expect(before.bottom).toBeGreaterThan(0);
+
+  const scrollTracker = await page.evaluateHandle(() => {
+    let minimum = window.scrollY;
+    const record = () => { minimum = Math.min(minimum, window.scrollY); };
+    window.addEventListener('scroll', record, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', record);
+      return minimum;
+    };
+  });
+  await page.setViewportSize({ width: 390, height: 983 });
+  await expect.poll(async () => (await inspect(page)).cols).toBe(1);
+  const target = page.locator(`[data-virtual-feed] .post-anchor[id="${before.id}"]`);
+  await expect.poll(() => target.evaluate((element, top) => Math.abs(element.getBoundingClientRect().top - top), before.top)).toBeLessThanOrEqual(2);
+  expect((await assertCoverage(page)).scrollY).toBeGreaterThan(0);
+  const minimumScrollY = await scrollTracker.evaluate(stop => stop());
+  await scrollTracker.dispose();
+  expect(minimumScrollY).toBeGreaterThan(0);
+});
+
 test('wheel intent during a column change keeps the reader chosen position', async ({ page }) => {
   await page.goto('/test-feed?top=629&columns=3', { waitUntil: 'networkidle' });
   await page.evaluate(() => window.scrollTo(0, 1200));
@@ -391,6 +427,39 @@ test('read filtering and switching the list/grid path retain feed IDs', async ({
   await assertCoverage(page);
 });
 
+for (const exhausted of [false, true]) {
+  test(exhausted ? 'an unread filter stops at the end of an entirely read feed' : 'an unread filter loads past an entirely read page batch', async ({ page }) => {
+    const lastPage = 4;
+    const posts = makeFixturePosts('normal', FIXTURE_PAGE_SIZE * lastPage);
+    const tail = posts.slice(FIXTURE_PAGE_SIZE * (lastPage - 1));
+    const readPosts = exhausted ? posts : posts.slice(0, -tail.length);
+    await page.addInitScript((ids) => {
+      const ts = Date.now();
+      const markers = Object.fromEntries(ids.map(id => [id, { ts, title: '회귀 검증 글' }]));
+      localStorage.setItem('readPosts:v2', JSON.stringify(markers));
+    }, readPosts.map(post => post.id));
+    await page.route('**/api/test-feed/normal/manifest.json', route =>
+      route.fulfill({ json: { generatedAt: FIXTURE_GENERATED_AT, lastPage, seedPolicy: 'live-seed-dedupe' } }));
+    await page.route('**/api/test-feed/normal/page-4.json', route =>
+      route.fulfill({ json: { generatedAt: FIXTURE_GENERATED_AT, page: lastPage, posts: tail } }));
+
+    await page.goto('/test-feed?top=629', { waitUntil: 'networkidle' });
+    await assertCoverage(page);
+    expect((await inspect(page)).loaded).toEqual(posts.slice(0, FIXTURE_PAGE_SIZE).map(post => post.id));
+
+    await page.getByRole('button', { name: '읽음 필터 전환', exact: true }).click();
+    const feed = page.locator('[data-virtual-feed]');
+    if (exhausted) {
+      await expect(page.getByText('더 이상 글이 없습니다.', { exact: true })).toBeVisible();
+      await expect(feed.locator('.post-anchor')).toHaveCount(0);
+    } else {
+      await expect(feed.locator(`.post-anchor[id="post-${tail[0].id}"]`)).toBeInViewport();
+      expect(await page.evaluate(() => window.__FEED_NAV__?.get('/api/test-feed/normal')?.getIds())).toEqual(tail.map(post => post.id));
+    }
+    await expect.poll(() => page.evaluate(() => window.__FEED_NAV__?.get('/api/test-feed/normal')?.hasMore())).toBe(false);
+  });
+}
+
 test('closing the actual modal clears the detail return marker', async ({ page }) => {
   await page.route('**/data/posts/v1/fixture-*.json*', route => route.fulfill({ json: { id: 'fixture-normal-001', title: '검증 상세 글', timestamp: '2026-10-05T00:00:00Z', embeds: [], categories: [], keywords: [], contentHtml: '<p>합성 상세 내용</p>' } }));
   await page.route('**/data/keywords/manifest.json*', route => route.fulfill({ json: {} }));
@@ -435,6 +504,66 @@ test('different JSON generation preserves current posts and presents an update n
   const top = await page.locator(`[data-virtual-feed] .post-anchor[id="${before.id}"]`).evaluate(el => el.getBoundingClientRect().top);
   expect(Math.abs(top - before.top)).toBeLessThanOrEqual(2);
 });
+
+for (const generationChanged of [false, true]) {
+  const scenario = generationChanged ? 'rejects a different page generation' : 'continues the confirmed page generation';
+  test(`a failed manifest refresh with denied IndexedDB ${scenario}`, async ({ page }) => {
+    const base = '/api/test-feed/normal';
+    const lastPage = 4;
+    const posts = makeFixturePosts('normal', FIXTURE_PAGE_SIZE * lastPage);
+    const tail = posts.slice(-FIXTURE_PAGE_SIZE);
+    const newGeneration = '2026-10-05T01:00:00.000Z';
+    const now = Date.now();
+    let manifestUnavailable = false;
+    let failedRefresh = false;
+    await page.clock.setFixedTime(now);
+    await page.addInitScript(() => {
+      Object.defineProperty(indexedDB, 'open', { value: () => { throw new DOMException('Fixture storage denial', 'SecurityError'); } });
+    });
+    await page.route(`**${base}/manifest.json`, route => {
+      if (manifestUnavailable) {
+        failedRefresh = true;
+        return route.fulfill({ status: 503 });
+      }
+      return route.fulfill({ json: { generatedAt: FIXTURE_GENERATED_AT, lastPage, seedPolicy: 'live-seed-dedupe' } });
+    });
+    await page.route(`**${base}/page-4.json`, route => {
+      const changed = failedRefresh && generationChanged;
+      return route.fulfill({
+        headers: { 'x-fixture-after-manifest-failure': String(failedRefresh) },
+        json: {
+          generatedAt: changed ? newGeneration : FIXTURE_GENERATED_AT,
+          page: lastPage,
+          posts: changed ? tail.map(post => ({ ...post, id: `new-generation-${post.id}` })) : tail,
+        },
+      });
+    });
+
+    await page.goto('/test-feed?top=3000', { waitUntil: 'networkidle' });
+    await settle(page);
+    await page.evaluate(key => window.__FEED_NAV__?.get(key)?.requestLoadMore(), base);
+    const originalIds = posts.slice(0, -tail.length).map(post => post.id);
+    const readIds = () => page.evaluate(key => window.__FEED_NAV__?.get(key)?.getIds(), base);
+    await expect.poll(readIds).toEqual(originalIds);
+
+    manifestUnavailable = true;
+    await page.clock.setFixedTime(now + 60_000);
+    const refreshFailed = page.waitForResponse(response => response.url().endsWith(`${base}/manifest.json`) && response.status() === 503);
+    const tailPage = page.waitForResponse(response =>
+      response.url().endsWith(`${base}/page-4.json`) && response.headers()['x-fixture-after-manifest-failure'] === 'true');
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await Promise.all([refreshFailed, tailPage]);
+
+    if (generationChanged) {
+      await expect(page.getByRole('status')).toContainText('새 글 목록이 업데이트되었습니다.');
+      expect(await readIds()).toEqual(originalIds);
+    } else {
+      await expect(page.getByText('더 이상 글이 없습니다.', { exact: true })).toBeVisible();
+      expect(await readIds()).toEqual(posts.map(post => post.id));
+    }
+    expect(await page.evaluate(key => window.__FEED_NAV__?.get(key)?.hasMore(), base)).toBe(false);
+  });
+}
 
 test('natural upper cards and actual list/grid cards preserve coordinates and the reader', async ({ page }) => {
   await page.goto('/test-feed?fixed=0&naturalUpper=1', { waitUntil: 'networkidle' });
@@ -486,6 +615,129 @@ test('a manual retry after a failed page appends the remaining generation once',
   await expect(page.getByText('더 이상 글이 없습니다.', { exact: true })).toHaveCount(1);
   await page.evaluate(() => window.scrollTo(0, 629));
   await assertCoverage(page);
+});
+
+for (const malformed of ['non-array posts', 'a missing post ID']) {
+  test(`a malformed final page with ${malformed} stays retryable without advancing or poisoning the cache`, async ({ page }) => {
+    const base = '/api/test-feed/normal';
+    const posts = makeFixturePosts('normal');
+    const beforeTail = FIXTURE_PAGE_SIZE * 2;
+    const tail = posts.slice(beforeTail);
+    const invalidPosts = malformed === 'non-array posts' ? { invalid: true } : [tail[0], { title: 'ID 누락' }];
+    let serveHealthyTail = false;
+    let healthyRequests = 0;
+    await page.route(`**${base}/page-3.json`, route => {
+      if (serveHealthyTail) healthyRequests++;
+      return route.fulfill({
+        headers: { 'Cache-Control': 'no-store' },
+        json: { generatedAt: FIXTURE_GENERATED_AT, page: 3, posts: serveHealthyTail ? tail : invalidPosts },
+      });
+    });
+
+    await page.goto('/test-feed?top=3000', { waitUntil: 'networkidle' });
+    await settle(page);
+    const readIds = () => page.evaluate(key => window.__FEED_NAV__?.get(key)?.getIds(), base);
+    await expect.poll(readIds).toEqual(posts.slice(0, FIXTURE_PAGE_SIZE).map(post => post.id));
+    await page.evaluate(key => window.__FEED_NAV__?.get(key)?.requestLoadMore(), base);
+
+    await expect(page.getByRole('status')).toContainText('다음 글을 불러오지 못했습니다.');
+    expect(await readIds()).toEqual(posts.slice(0, beforeTail).map(post => post.id));
+    const cachedTail = await page.evaluate(({ key, generation }) =>
+      window.__FIXTURE_CACHE__?.readPage(key, 3, generation), { key: base, generation: FIXTURE_GENERATED_AT });
+    expect(cachedTail).toBeNull();
+
+    serveHealthyTail = true;
+    await page.getByRole('button', { name: '다시 시도', exact: true }).click();
+    await expect.poll(readIds).toEqual(posts.map(post => post.id));
+    await expect(page.getByText('더 이상 글이 없습니다.', { exact: true })).toBeVisible();
+    expect(healthyRequests).toBe(1);
+  });
+}
+
+test('foreground loading shares the in-flight prefetch for the same page and generation', async ({ page }) => {
+  const base = '/api/test-feed/normal';
+  const posts = makeFixturePosts('normal');
+  let release!: () => void;
+  const delayedResponse = new Promise<void>(resolve => { release = resolve; });
+  let requests = 0;
+  await page.route(`**${base}/page-2.json`, async route => {
+    requests++;
+    await delayedResponse;
+    await route.fulfill({
+      headers: { 'Cache-Control': 'no-store' },
+      json: {
+        generatedAt: FIXTURE_GENERATED_AT,
+        page: 2,
+        posts: posts.slice(FIXTURE_PAGE_SIZE, FIXTURE_PAGE_SIZE * 2),
+      },
+    });
+  });
+
+  try {
+    await page.goto('/test-feed?top=3000', { waitUntil: 'domcontentloaded' });
+    await settle(page);
+    await expect.poll(() => requests).toBe(1);
+    const readIds = () => page.evaluate(key => window.__FEED_NAV__?.get(key)?.getIds(), base);
+    await expect.poll(readIds).toEqual(posts.slice(0, FIXTURE_PAGE_SIZE).map(post => post.id));
+
+    await page.evaluate(key => window.__FEED_NAV__?.get(key)?.requestLoadMore(), base);
+    await expect(page.getByText('불러오는 중...', { exact: true })).toBeVisible();
+    const cachedPage = await page.evaluate(({ key, generation }) =>
+      window.__FIXTURE_CACHE__?.readPage(key, 2, generation), { key: base, generation: FIXTURE_GENERATED_AT });
+    expect(cachedPage).toBeNull();
+    await settle(page);
+
+    release();
+    await expect.poll(readIds).toEqual(posts.map(post => post.id));
+    await expect(page.getByText('더 이상 글이 없습니다.', { exact: true })).toBeVisible();
+    expect(requests).toBe(1);
+  } finally {
+    release();
+  }
+});
+
+test('foreground loading shares the pending manifest and reload uses its cached page', async ({ page }) => {
+  const base = '/api/test-feed/normal';
+  const ids = makeFixturePosts('normal').map(post => post.id);
+  const seedIds = ids.slice(0, FIXTURE_PAGE_SIZE);
+  let release!: () => void;
+  const delayedManifest = new Promise<void>(resolve => { release = resolve; });
+  let manifestRequests = 0;
+  let pageTwoRequests = 0;
+  page.on('request', request => {
+    if (request.url().endsWith(`${base}/page-2.json`)) pageTwoRequests++;
+  });
+  await page.route(`**${base}/manifest.json`, async route => {
+    manifestRequests++;
+    await delayedManifest;
+    await route.fulfill({ json: { generatedAt: FIXTURE_GENERATED_AT, lastPage: 3, seedPolicy: 'live-seed-dedupe' } });
+  });
+
+  const readIds = () => page.evaluate(key => window.__FEED_NAV__?.get(key)?.getIds(), base);
+  const loadMore = () => page.evaluate(key => window.__FEED_NAV__?.get(key)?.requestLoadMore(), base);
+  try {
+    await page.goto('/test-feed?top=3000', { waitUntil: 'domcontentloaded' });
+    await settle(page);
+    await expect.poll(readIds).toEqual(seedIds);
+    await expect.poll(() => manifestRequests).toBeGreaterThan(0);
+    const requestsBeforeForegroundLoad = manifestRequests;
+
+    await loadMore();
+    await expect(page.getByText('불러오는 중...', { exact: true })).toBeVisible();
+    await settle(page);
+    release();
+    await expect.poll(readIds).toEqual(ids);
+    expect(manifestRequests).toBe(requestsBeforeForegroundLoad);
+    expect(pageTwoRequests).toBe(1);
+
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect.poll(readIds).toEqual(seedIds);
+    await loadMore();
+    await expect.poll(readIds).toEqual(ids);
+    expect(pageTwoRequests).toBe(1);
+  } finally {
+    release();
+  }
 });
 
 test('a late manifest from base A cannot replace base B generation or fetching state', async ({ page }) => {
@@ -628,6 +880,63 @@ for (const restoration of ['url', 'detail']) {
     await assertCoverage(page);
   });
 }
+
+test('a real wheel input interrupts detail restoration after its coarse scroll starts', async ({ page }) => {
+  const partialOffset = 300;
+  const wheelDelta = 360;
+  const priorScrollBehavior = 'smooth';
+  await page.addInitScript(({ offset, priorBehavior }) => {
+    const key = 'fixture-normal-false-2';
+    sessionStorage.setItem('lastSectionKey/latest', key);
+    sessionStorage.setItem(`returnFromPost-${key}/latest`, '1');
+    sessionStorage.setItem(`anchorPostId-${key}/latest`, 'fixture-normal-063');
+    sessionStorage.setItem(`anchorPage-${key}/latest`, '2');
+
+    if (document.documentElement) {
+      document.documentElement.style.scrollBehavior = priorBehavior;
+    } else {
+      const observer = new MutationObserver(() => {
+        if (!document.documentElement) return;
+        document.documentElement.style.scrollBehavior = priorBehavior;
+        observer.disconnect();
+      });
+      observer.observe(document, { childList: true });
+    }
+
+    // Keep the native scroll between its starting point and target until the wheel arrives.
+    const scrollTo = window.scrollTo.bind(window);
+    let waitingForWheel = true;
+    window.addEventListener('wheel', () => { waitingForWheel = false; }, { capture: true, once: true });
+    window.scrollTo = (first?: number | ScrollToOptions, y?: number) => {
+      const target = typeof first === 'number' ? y : first?.top;
+      if (waitingForWheel && target !== undefined && target > 1000) {
+        if (!document.documentElement.hasAttribute('data-detail-scroll-pending')) {
+          scrollTo(0, offset);
+          document.documentElement.setAttribute('data-detail-scroll-pending', 'true');
+        }
+        return;
+      }
+      if (typeof first === 'number') scrollTo(first, y ?? 0);
+      else scrollTo(first);
+    };
+  }, { offset: partialOffset, priorBehavior: priorScrollBehavior });
+
+  await page.goto('/test-feed?top=629', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('html')).toHaveAttribute('data-detail-scroll-pending', 'true');
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(partialOffset);
+  const readScrollBehavior = () => page.evaluate(() => document.documentElement.style.scrollBehavior);
+  expect(await readScrollBehavior()).toBe('auto');
+  await page.mouse.move(500, 300);
+  await page.mouse.wheel(0, wheelDelta);
+
+  const expectedOffset = partialOffset + wheelDelta;
+  const distance = () => page.evaluate(y => Math.abs(window.scrollY - y), expectedOffset);
+  await expect.poll(distance, { timeout: 1000 }).toBeLessThanOrEqual(2);
+  await expect.poll(readScrollBehavior, { timeout: 1000 }).toBe(priorScrollBehavior);
+  await page.waitForTimeout(1000);
+  expect(await distance()).toBeLessThanOrEqual(2);
+  await assertCoverage(page);
+});
 
 test('a real middle mouse input cancels pending URL restoration', async ({ page }) => {
   let release!: () => void;

@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback, useMemo, useLayoutEffect } from "react";
-import { useSearchParams } from "next/navigation";
 import { PostCard } from "@/components/post-card";
+import { observeHomeCard } from "@/lib/home-exposure";
 import type { Post } from "@/lib/types";
-import { useCommunitySelection } from "@/lib/communityFilter";
+import { setCommunitySelection, useCommunitySelection } from "@/lib/communityFilter";
 import { getManifest as cacheGetManifest, readPage as cacheReadPage, writePage as cacheWritePage } from "@/lib/idb-cache";
 import type { ClientPost } from "@/lib/idb-cache";
 import {
@@ -13,7 +13,7 @@ import {
   useWindowVirtualizer,
 } from "@tanstack/react-virtual";
 import type { Range, Virtualizer } from "@tanstack/react-virtual";
-import { readAndClearRestore } from "@/lib/restore-session";
+import { readAndClearRestore, readRestore } from "@/lib/restore-session";
 import { usePostCache } from "@/context/post-cache-context";
 import { subscribeToPreviewActivations } from "@/lib/preview-activation-store";
 import { useFeedScrollMargin } from '@/hooks/use-feed-scroll-margin';
@@ -34,6 +34,9 @@ const MIN_BUFFER_ROWS = 2;
 const MAX_BUFFER_ROWS = 64;
 const LOAD_AHEAD_VIEWPORT_MULTIPLIER = 1.0;
 const MANIFEST_TTL_MS = 5000;
+
+// Matches the compact static grid's container query.
+export const COMPACT_FEED_TWO_COLUMN_WIDTH = 520;
 
 export type VirtualBufferSizing = {
   overscanRows: number;
@@ -104,16 +107,41 @@ const dlog = (...args: unknown[]) => {
 // --- Types ---
 type LoadStatus = "ok-new" | "ok-dup" | "missing" | "error";
 type LoadResult = { status: LoadStatus; newPosts: Post[] };
-type ManifestSnapshot = { generatedAt: string; lastPage?: number; hasMore?: boolean; seedPolicy?: string; fetchedAt: number };
+type ManifestSnapshot = { generatedAt: string; lastPage?: number; hasMore?: boolean; seedPolicy?: string };
+type PageResponse =
+  | { status: 'ok'; posts: Post[] }
+  | { status: 'missing' }
+  | { status: 'version-changed' };
 
-// Jump to an absolute measured offset before our cancellable DOM anchoring.
-// Unlike scrollToIndex, scrollToOffset does not retarget the row when later
-// measurements change. Core 3.17 still reconciles the absolute scroll command.
-function scrollToFeedRow(virtualizer: ReturnType<typeof useWindowVirtualizer>, row: number) {
-  virtualizer.getVirtualItems();
+type PendingFeedScrollRef = React.MutableRefObject<(() => void) | null>;
+
+// Use an absolute offset so row remeasurement does not retarget the jump.
+function scrollToFeedRow(
+  virtualizer: ReturnType<typeof useWindowVirtualizer>,
+  row: number,
+  pendingScrollRef: PendingFeedScrollRef,
+  onSettled?: (reached: boolean) => void,
+) {
   const target = virtualizer.getOffsetForIndex(row, 'start');
   dlog('scroll:coarse', { row, count: virtualizer.options.count, offset: target?.[0], margin: virtualizer.options.scrollMargin });
-  if (target) virtualizer.scrollToOffset(target[0], { align: 'start', behavior: 'auto' });
+  if (!target) return;
+
+  const cancel = () => {
+    if (pendingScrollRef.current !== cancel) return;
+    pendingScrollRef.current = null;
+    virtualizer.cancelScroll();
+  };
+  pendingScrollRef.current = cancel;
+  virtualizer.scrollToOffset(target[0], {
+    align: 'start',
+    behavior: 'auto',
+    onSettled: (reached) => {
+      const current = pendingScrollRef.current === cancel;
+      if (current) pendingScrollRef.current = null;
+      onSettled?.(reached && current);
+    },
+  });
+  return cancel;
 }
 
 type FeedNavigationApi = {
@@ -126,6 +154,77 @@ declare global {
   interface Window {
     __FEED_NAV__?: Map<string, FeedNavigationApi>;
   }
+}
+
+function compactReturnTop(top: number) {
+  return Math.min(top, Math.max(0, window.innerHeight - 44));
+}
+
+// Static sections do not use the virtualized restore hook. A document kept in
+// the browser's back/forward cache also needs to consume its pending marker.
+function useFeedReaderReturn(
+  enabled: boolean,
+  restoreOnMount: boolean,
+  storageKeyPrefix: string,
+  rootRef: React.RefObject<HTMLDivElement | null>,
+) {
+  useEffect(() => {
+    if (!enabled || !storageKeyPrefix) return;
+
+    let frame = 0;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    };
+    const interrupt = (event: Event) => {
+      if (event instanceof KeyboardEvent && !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) return;
+      if (frame) readAndClearRestore(storageKeyPrefix);
+      stop();
+    };
+
+    const restore = () => {
+      const saved = readRestore(storageKeyPrefix);
+      if (!saved.should || !saved.anchorPostId || !saved.viewport) return;
+      stop();
+      const { anchorTop, scrollY, restoreFocus } = saved.viewport;
+      const id = `post-${saved.anchorPostId}`;
+      let stable = 0;
+      let attempts = 0;
+      const align = () => {
+        const root = rootRef.current;
+        const delta = root ? correctFeedViewportAnchor(root, { id, top: compactReturnTop(anchorTop) }) : null;
+        stable = delta !== null && Math.abs(delta) <= 0.5 ? stable + 1 : 0;
+        if (stable < 5 && ++attempts < 45) {
+          frame = requestAnimationFrame(align);
+          return;
+        }
+
+        frame = 0;
+        readAndClearRestore(storageKeyPrefix);
+        if (delta === null) {
+          window.scrollTo({ top: scrollY, behavior: 'auto' });
+        } else if (restoreFocus) {
+          findFeedAnchorElement(root, id)?.querySelector<HTMLAnchorElement>('a.post-thumbnail-link')?.focus({ preventScroll: true });
+        }
+      };
+      frame = requestAnimationFrame(align);
+    };
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) restore(); };
+    if (restoreOnMount) restore();
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('wheel', interrupt, { passive: true });
+    window.addEventListener('touchstart', interrupt, { passive: true });
+    window.addEventListener('pointerdown', interrupt, true);
+    window.addEventListener('keydown', interrupt);
+    return () => {
+      stop();
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('wheel', interrupt);
+      window.removeEventListener('touchstart', interrupt);
+      window.removeEventListener('pointerdown', interrupt, true);
+      window.removeEventListener('keydown', interrupt);
+    };
+  }, [enabled, restoreOnMount, rootRef, storageKeyPrefix]);
 }
 
 // --- Restore Hook (extract) ---
@@ -146,6 +245,8 @@ function useRestoreFromDetail(params: {
   restoringRef: React.MutableRefObject<boolean>;
   ensureBelowBufferRows: (anchorId: string) => Promise<void>;
   userIntentRef: React.MutableRefObject<number>;
+  pendingScrollRef: PendingFeedScrollRef;
+  layoutAnchoringRef: React.MutableRefObject<boolean>;
 }) {
   const {
     storageKeyPrefix,
@@ -164,6 +265,8 @@ function useRestoreFromDetail(params: {
     restoringRef,
     ensureBelowBufferRows,
     userIntentRef,
+    pendingScrollRef,
+    layoutAnchoringRef,
   } = params;
   const currentColsRef = useRef(cols);
   currentColsRef.current = cols;
@@ -182,6 +285,7 @@ function useRestoreFromDetail(params: {
     let lateObserver: ResizeObserver | null = null;
     let lateFrame = 0;
     let lateTimeout: ReturnType<typeof setTimeout> | undefined;
+    let cancelRowScroll: (() => void) | undefined;
 
     const run = async () => {
       document.documentElement.style.scrollBehavior = 'auto';
@@ -250,9 +354,9 @@ function useRestoreFromDetail(params: {
         }
       };
 
-      let anchorId: string | null = null;
+      let restoredAnchorId: string | null = null;
       try {
-        anchorId = restore.anchorPostId || null;
+        const anchorId = restore.anchorPostId || null;
         const targetPage = Math.max(parseInt(String(restore.anchorPage ?? initialPage), 10) || initialPage, 1);
 
         // 컬럼 측정 + 가상행 생성까지 대기
@@ -303,64 +407,44 @@ function useRestoreFromDetail(params: {
             dlog('restore:anchor-unavailable', { anchorId });
             return;
           }
-          try { scrollToFeedRow(virtualizer, rowIndex); } catch { /* ignore */ }
-          await waitFrames(2);
-
-          // 2차: 요소가 DOM에 안정적으로 올라온 뒤 scroll-margin-top으로 정확히 맞추기
-          const el2 = await waitForAnchorStable(anchorId);
-          checkActive();
-          if (el2) {
-            const off = computeScrollOffset();
-            el2.style.scrollMarginTop = `${off}px`;
-            el2.scrollIntoView({ behavior: 'auto', block: 'start' });
-            // post-correct on the next frame if we still ended up too high/low
-            await waitFrames(1);
+          const cardId = `post-${anchorId}`;
+          if (!findFeedAnchorElement(rootRef.current, cardId)) {
+            const reached = await new Promise<boolean>((resolve) => {
+              cancelRowScroll = scrollToFeedRow(virtualizer, rowIndex, pendingScrollRef, resolve);
+              if (!cancelRowScroll) resolve(false);
+            });
             checkActive();
-            try {
-              const top = el2.getBoundingClientRect().top;
-              const delta = top - off; // negative => scroll up a bit; positive => scroll down a bit
-              if (Math.abs(delta) > 0.5) {
-                window.scrollBy({ top: delta, behavior: 'auto' });
-              }
-            } catch { /* ignore */ }
+            if (!reached) return;
           }
+
+          // Wait for the rendered card before correcting its viewport position.
+          const alignCard = () => {
+            const top = restore.viewport ? compactReturnTop(restore.viewport.anchorTop) : computeScrollOffset();
+            const root = rootRef.current;
+            return root ? correctFeedViewportAnchor(root, { id: cardId, top }) : null;
+          };
+          const card = await waitForAnchorStable(anchorId);
+          checkActive();
+          if (card) alignCard();
 
           await ensureBelowBufferRows(anchorId);
 
           // Second-pass correction after tail priming & potential re-measure
-          await waitFrames(2);
+          await waitFrames(3);
           checkActive();
-          await waitFrames(1);
-          checkActive();
-          try {
-            const el3 = findFeedAnchorElement(rootRef.current, `post-${anchorId}`);
-            if (el3) {
-              const off = computeScrollOffset();
-              const rect = el3.getBoundingClientRect();
-              const topDelta = rect.top - off; // negative => need to scroll up; positive => scroll down
-              if (Math.abs(topDelta) > 0.5) {
-                window.scrollBy({ top: topDelta, behavior: 'auto' });
-              }
-            }
-          } catch { /* ignore */ }
+          if (alignCard() === null) return;
+          restoredAnchorId = anchorId;
 
           // Third-pass: watch for late reflow on the anchor for a short window
           try {
             const anchorEl = findFeedAnchorElement(rootRef.current, `post-${anchorId}`);
             if (anchorEl && 'ResizeObserver' in window) {
-              const desiredTop = computeScrollOffset();
               const ro = new ResizeObserver(() => {
-                if (isCancelled()) return;
+                if (isCancelled() || layoutAnchoringRef.current) return;
                 if (lateFrame) cancelAnimationFrame(lateFrame);
                 lateFrame = requestAnimationFrame(() => {
-                  if (isCancelled()) return;
-                  try {
-                    const rect = anchorEl.getBoundingClientRect();
-                    const delta = rect.top - desiredTop;
-                    if (Math.abs(delta) > 0.5) {
-                      window.scrollBy({ top: delta, behavior: 'auto' });
-                    }
-                  } catch { /* ignore */ }
+                  if (isCancelled() || layoutAnchoringRef.current || !rootRef.current?.contains(anchorEl)) return;
+                  alignCard();
                 });
               });
               lateObserver = ro;
@@ -400,9 +484,12 @@ function useRestoreFromDetail(params: {
           document.documentElement.style.scrollBehavior = prevScrollBehavior || '';
           restoringRef.current = false;
         }
+        if (!restoredAnchorId && restore.viewport && !isCancelled()) {
+          window.scrollTo({ top: restore.viewport.scrollY, behavior: 'auto' });
+        }
         // Schedule neon highlight AFTER all scrolling/restoration is complete
         try {
-          const id = anchorId;
+          const id = restoredAnchorId;
           if (id && !isCancelled()) {
             const RESTORE_MS = 850; // keep in sync with CSS --restore-ms
             requestAnimationFrame(() => {
@@ -410,6 +497,9 @@ function useRestoreFromDetail(params: {
                 if (isCancelled()) return;
                 const t = findFeedAnchorElement(rootRef.current, `post-${id}`);
                 if (t) {
+                  if (restore.viewport?.restoreFocus) {
+                    t.querySelector<HTMLAnchorElement>('a.post-thumbnail-link')?.focus({ preventScroll: true });
+                  }
                   t.classList.remove('restore-glow');
                   void t.offsetWidth; // restart animation timeline without layout shifts
                   t.classList.add('restore-glow');
@@ -425,6 +515,7 @@ function useRestoreFromDetail(params: {
     void run().catch(error => { if (!isCancelled()) dlog('restore:error', String(error)); });
     return () => {
       cancelled = true;
+      cancelRowScroll?.();
       lateObserver?.disconnect();
       if (lateFrame) cancelAnimationFrame(lateFrame);
       if (lateTimeout) clearTimeout(lateTimeout);
@@ -480,6 +571,8 @@ interface ListVirtualizedFeedProps {
   initialPosts: Post[];
   visiblePosts: Post[];
   layout: 'list' | 'grid';
+  compact: boolean;
+  usePostReader: boolean;
   cardLayoutOverride?: 'grid' | 'list';
   readPostIds: ReadonlySet<string>;
   sectionKey: string;
@@ -515,6 +608,8 @@ function ListVirtualizedFeed({
   initialPosts,
   visiblePosts,
   layout,
+  compact,
+  usePostReader,
   cardLayoutOverride,
   readPostIds,
   sectionKey,
@@ -561,6 +656,7 @@ function ListVirtualizedFeed({
   const [activePreviewIds, setActivePreviewIds] = useState<Set<string>>(() => new Set());
   const layoutAnchoringRef = useRef(false);
   const pendingLayoutAnchorRef = useRef<{ id: string; top: number; intent: number } | null>(null);
+  const pendingScrollRef = useRef<(() => void) | null>(null);
   const [anchoredRow, setAnchoredRow] = useState<number | null>(null);
 
   useEffect(() => { 
@@ -609,21 +705,9 @@ function ListVirtualizedFeed({
     };
   }, []);
 
-  const estimateCacheRef = useRef<Record<string, number>>({});
-  const lastCacheResetKeyRef = useRef<{ cols: number; width: number } | null>(null);
-  const getEstimateKey = useCallback(
-    (colCount: number) => `${cardLayoutOverride ?? layout}|${Math.max(1, colCount)}`,
-    [cardLayoutOverride, layout],
-  );
-
-  useEffect(() => {
-    const widthKey = Math.round(containerWidth || 0);
-    const prev = lastCacheResetKeyRef.current;
-    if (!prev || prev.cols !== cols || prev.width !== widthKey) {
-      lastCacheResetKeyRef.current = { cols, width: widthKey };
-      estimateCacheRef.current = {};
-    }
-  }, [cols, containerWidth]);
+  const effectiveLayout = cardLayoutOverride ?? layout;
+  const rowLayoutKey = `${compact ? 'compact' : effectiveLayout}|${cols}|${containerWidth}`;
+  const estimateCacheRef = useRef<{ key: string; size: number } | null>(null);
 
   useEffect(() => {
     if (!hasMounted) return;
@@ -637,13 +721,18 @@ function ListVirtualizedFeed({
       try {
         const w = el.clientWidth || 0;
         setContainerWidth((prev) => (prev === w ? prev : w));
+        if (compact) {
+          setCols(w >= COMPACT_FEED_TWO_COLUMN_WIDTH ? 2 : 1);
+          colsReadyRef.current = true;
+          return;
+        }
         const GAP = 16; // gap-4
         const MIN_ITEM = 22 * 16; // 22rem
         const maxCols = listColumns === '3-2-1' ? 3 : 2;
         let c = Math.max(1, Math.floor((w + GAP) / (MIN_ITEM + GAP)));
         c = Math.min(c, maxCols);
         if (c >= 3 && listColumns === '3-2-1' && mqlWide && !mqlWide.matches) c = 2;
-        if (c !== cols) setCols(c);
+        setCols(c);
         colsReadyRef.current = true;
       } catch { /* noop */ }
     };
@@ -652,15 +741,18 @@ function ListVirtualizedFeed({
     ro.observe(el);
     compute();
     return () => { ro.disconnect(); if (raf) cancelAnimationFrame(raf); };
-  }, [hasMounted, listColumns, threeColAt, cols, rootRef, colsReadyRef]);
+  }, [compact, hasMounted, listColumns, threeColAt, rootRef, colsReadyRef]);
 
   const rowCount = Math.ceil(visiblePosts.length / Math.max(1, cols));
-  const idToIndex = useMemo(() => {
-    const map = new Map<string, number>();
+  const { ids: visiblePostIds, idToIndex } = useMemo(() => {
+    const ids: string[] = [];
+    const idToIndex = new Map<string, number>();
     for (let i = 0; i < visiblePosts.length; i++) {
-      map.set(visiblePosts[i].id, i);
+      const { id } = visiblePosts[i];
+      ids.push(id);
+      idToIndex.set(id, i);
     }
-    return map;
+    return { ids, idToIndex };
   }, [visiblePosts]);
 
   const activePreviewRowIndexes = useMemo(() => {
@@ -677,33 +769,23 @@ function ListVirtualizedFeed({
     return Array.from(rows).sort((a, b) => a - b);
   }, [activePreviewIds, idToIndex, cols]);
   const estimateRowSize = useCallback(() => {
-    const key = getEstimateKey(cols);
-    const cached = estimateCacheRef.current[key];
-    if (cached && cached > 0) {
-      return cached;
-    }
+    const cached = estimateCacheRef.current;
+    if (cached?.key === rowLayoutKey) return cached.size;
 
     const ROW_GAP = 16;
-    const effectiveLayout = cardLayoutOverride ?? layout;
-    if (effectiveLayout === 'grid') {
+    let size = compact ? 76 : 200 + ROW_GAP;
+    if (!compact && effectiveLayout === 'grid') {
       const w = Math.max(0, containerWidth || (rootRef.current?.clientWidth || 0));
       const c = Math.max(1, cols);
       const gapTotal = (c - 1) * ROW_GAP;
-      const cardW = c > 0 ? (w - gapTotal) / c : w;
+      const cardW = (w - gapTotal) / c;
       const imgH = Math.max(120, Math.round((cardW * 2) / 3));
       const textBlock = 144;
-      const estimated = imgH + textBlock + ROW_GAP;
-      // Initialize cache with calculated estimate
-      estimateCacheRef.current[key] = estimated;
-      return estimated;
+      size = imgH + textBlock + ROW_GAP;
     }
-
-    const LIST_ROW_BASE = 200;
-    const estimated = LIST_ROW_BASE + ROW_GAP;
-    // Initialize cache with calculated estimate
-    estimateCacheRef.current[key] = estimated;
-    return estimated;
-  }, [cardLayoutOverride, cols, containerWidth, getEstimateKey, layout, rootRef]);
+    estimateCacheRef.current = { key: rowLayoutKey, size };
+    return size;
+  }, [cols, compact, containerWidth, effectiveLayout, rootRef, rowLayoutKey]);
 
   const bufferMetrics = useMemo(
     () => {
@@ -739,8 +821,8 @@ function ListVirtualizedFeed({
       entry: ResizeObserverEntry | undefined,
       instance: Virtualizer<Window, Element>,
     ) => {
-      const key = getEstimateKey(colsRef.current);
-      const cached = estimateCacheRef.current[key];
+      const estimate = estimateCacheRef.current;
+      const cached = estimate?.key === rowLayoutKey ? estimate.size : undefined;
       const entryHeight = readEntryHeight(entry);
       const TOLERANCE = 4;
 
@@ -758,15 +840,14 @@ function ListVirtualizedFeed({
       }
 
       if (typeof size === 'number' && Number.isFinite(size) && size > 0) {
-        const prev = estimateCacheRef.current[key];
-        const next = prev ? Math.round(prev * 0.6 + size * 0.4) : Math.round(size);
-        if (!prev || Math.abs(prev - next) > 1) {
-          estimateCacheRef.current[key] = next;
+        const next = cached ? Math.round(cached * 0.6 + size * 0.4) : Math.round(size);
+        if (!cached || Math.abs(cached - next) > 1) {
+          estimateCacheRef.current = { key: rowLayoutKey, size: next };
         }
       }
       return size;
     },
-    [getEstimateKey, readEntryHeight],
+    [readEntryHeight, rowLayoutKey],
   );
 
   const rangeExtractor = useCallback(
@@ -790,17 +871,15 @@ function ListVirtualizedFeed({
     [activePreviewRowIndexes, anchoredRow],
   );
 
-  const feedPosition = useFeedScrollMargin(rootRef, windowScrollMargin, restoringRef, layoutAnchoringRef);
+  const feedPosition = useFeedScrollMargin(rootRef, windowScrollMargin, restoringRef, layoutAnchoringRef, pendingScrollRef);
   const { margin: effectiveScrollMargin, ready: positionReady, anchorRef, userIntentRef, captureAnchor } = feedPosition;
+  const getItemKey = useCallback((row: number) => visiblePosts[row * cols]?.id ?? row, [visiblePosts, cols]);
   const virtualizer = useWindowVirtualizer({
     count: rowCount,
     estimateSize: estimateRowSize,
     overscan: bufferMetrics.overscanRows,
     measureElement: measureRow,
-    getItemKey: (row) => {
-      const idx0 = row * cols;
-      return visiblePosts[idx0]?.id ?? row;
-    },
+    getItemKey,
     rangeExtractor,
     scrollMargin: effectiveScrollMargin,
   });
@@ -811,46 +890,41 @@ function ListVirtualizedFeed({
   const previousFeedIdsRef = useRef<string[]>([]);
   useLayoutEffect(() => {
     if (!positionReady || !containerWidth) return;
-    const key = `${cardLayoutOverride ?? layout}|${cols}|${containerWidth}`;
     const previous = measuredLayoutRef.current;
-    const nextIds = visiblePosts.map(post => post.id);
+    const layoutChanged = previous !== rowLayoutKey;
     const previousIds = previousFeedIdsRef.current;
-    const reordered = previousIds.length > nextIds.length || previousIds.some((id, index) => nextIds[index] !== id);
-    previousFeedIdsRef.current = nextIds;
-    if (previous === key && !reordered && !pendingLayoutAnchorRef.current) return;
-    measuredLayoutRef.current = key;
-    if (window.scrollY <= 0.5) {
-      anchorRef.current = null;
+    const reordered = previousIds !== visiblePostIds && previousIds.some((id, index) => visiblePostIds[index] !== id);
+    previousFeedIdsRef.current = visiblePostIds;
+    if (!layoutChanged && !reordered && !pendingLayoutAnchorRef.current) return;
+    measuredLayoutRef.current = rowLayoutKey;
+    const resetLayoutAnchor = () => {
       pendingLayoutAnchorRef.current = null;
       layoutAnchoringRef.current = false;
       virtualizer.shouldAdjustScrollPositionOnItemSizeChange = undefined;
       setAnchoredRow(null);
-      if (previous !== key) virtualizer.measure();
+    };
+    if (window.scrollY <= 0.5) {
+      anchorRef.current = null;
+      resetLayoutAnchor();
+      if (layoutChanged) virtualizer.measure();
       return;
     }
     if (pendingLayoutAnchorRef.current && pendingLayoutAnchorRef.current.intent !== userIntentRef.current) {
-      pendingLayoutAnchorRef.current = null;
-      layoutAnchoringRef.current = false;
-      virtualizer.shouldAdjustScrollPositionOnItemSizeChange = undefined;
-      setAnchoredRow(null);
-      if (previous !== key) virtualizer.measure();
+      resetLayoutAnchor();
+      if (layoutChanged) virtualizer.measure();
       captureAnchor();
       return;
     }
     const previousAnchor = pendingLayoutAnchorRef.current ?? anchorRef.current;
-    const survivingId = findSurvivingFeedAnchor(previousIds, new Set(nextIds), previousAnchor?.id.replace(/^post-/, '') ?? null);
-    const anchor = previousAnchor && survivingId ? { id: `post-${survivingId}`, top: previousAnchor.top } : null;
+    const survivingId = findSurvivingFeedAnchor(previousIds, idToIndex, previousAnchor?.id.replace(/^post-/, '') ?? null);
+    const index = survivingId === null ? undefined : idToIndex.get(survivingId);
     const intent = userIntentRef.current;
-    if (!previous || !anchor || restoringRef.current) {
-      pendingLayoutAnchorRef.current = null;
-      layoutAnchoringRef.current = false;
-      virtualizer.shouldAdjustScrollPositionOnItemSizeChange = undefined;
-      setAnchoredRow(null);
-      if (previous !== key) virtualizer.measure();
+    if (!previous || !previousAnchor || index === undefined || restoringRef.current) {
+      resetLayoutAnchor();
+      if (layoutChanged) virtualizer.measure();
       return;
     }
-    const index = visiblePosts.findIndex(post => `post-${post.id}` === anchor.id);
-    if (index < 0) return;
+    const anchor = { id: `post-${visiblePostIds[index]}`, top: previousAnchor.top };
     const row = Math.floor(index / Math.max(1, cols));
     pendingLayoutAnchorRef.current = { ...anchor, intent };
     layoutAnchoringRef.current = true;
@@ -858,52 +932,46 @@ function ListVirtualizedFeed({
     // resumes once this layout has settled or the reader cancels it.
     virtualizer.shouldAdjustScrollPositionOnItemSizeChange = () => false;
     setAnchoredRow(row);
-    if (previous !== key) virtualizer.measure();
-    scrollToFeedRow(virtualizer, row);
+    if (layoutChanged) virtualizer.measure();
+    let active = true;
+    let cancelRowScroll: (() => void) | undefined;
     let frame = 0;
     let attempts = 0;
     let stableFrames = 0;
     const finish = () => {
-      pendingLayoutAnchorRef.current = null;
-      layoutAnchoringRef.current = false;
-      virtualizer.shouldAdjustScrollPositionOnItemSizeChange = undefined;
-      setAnchoredRow(null);
+      resetLayoutAnchor();
       captureAnchor();
     };
+    const interrupted = () => window.scrollY <= 0.5 || restoringRef.current || userIntentRef.current !== intent;
     const correct = () => {
-      if (window.scrollY <= 0.5 || restoringRef.current || userIntentRef.current !== intent) { finish(); return; }
-      const element = findFeedAnchorElement(rootRef.current, anchor.id);
-      const delta = element ? element.getBoundingClientRect().top - anchor.top : Infinity;
-      if (rootRef.current && correctFeedViewportAnchor(rootRef.current, anchor)) {
-        stableFrames = Math.abs(delta) <= 0.5 ? stableFrames + 1 : 0;
-      } else {
-        stableFrames = 0;
-      }
+      if (interrupted()) { finish(); return; }
+      const delta = rootRef.current ? correctFeedViewportAnchor(rootRef.current, anchor) : null;
+      stableFrames = delta !== null && Math.abs(delta) <= 0.5 ? stableFrames + 1 : 0;
       if (stableFrames >= 8 || ++attempts >= 60) { finish(); return; }
       frame = requestAnimationFrame(correct);
     };
-    frame = requestAnimationFrame(correct);
-    return () => cancelAnimationFrame(frame);
-  }, [anchorRef, captureAnchor, cardLayoutOverride, cols, containerWidth, layout, positionReady, restoringRef, rootRef, userIntentRef, virtualizer, visiblePosts]);
+    // A mounted card can be corrected directly without jumping to the start of its row.
+    if (findFeedAnchorElement(rootRef.current, anchor.id)) {
+      frame = requestAnimationFrame(correct);
+    } else {
+      cancelRowScroll = scrollToFeedRow(virtualizer, row, pendingScrollRef, (reached) => {
+        if (!active) return;
+        if (!reached || interrupted()) { finish(); return; }
+        frame = requestAnimationFrame(correct);
+      });
+      if (!cancelRowScroll) finish();
+    }
+    return () => {
+      active = false;
+      cancelRowScroll?.();
+      cancelAnimationFrame(frame);
+    };
+  }, [anchorRef, captureAnchor, cols, containerWidth, idToIndex, positionReady, restoringRef, rootRef, rowLayoutKey, userIntentRef, virtualizer, visiblePostIds]);
 
   useEffect(() => () => {
     layoutAnchoringRef.current = false;
     virtualizer.shouldAdjustScrollPositionOnItemSizeChange = undefined;
   }, [virtualizer]);
-
-  useEffect(() => {
-    if (!DEBUG_IPL) return;
-    try {
-      const w = window as typeof window & {
-        __VLIST__?: { scrollToIndex: (index: number) => void };
-        __LIST_COLS__?: string;
-        __VLIST_BUFFERS__?: VirtualBufferSizing;
-      };
-      w.__VLIST__ = { scrollToIndex: (i: number) => virtualizer.scrollToIndex(i) };
-      w.__LIST_COLS__ = String(cols);
-      w.__VLIST_BUFFERS__ = bufferMetrics;
-    } catch { /* no-op */ }
-  }, [virtualizer, cols, bufferMetrics]);
 
   const items = virtualizer.getVirtualItems();
   const layoutReady = positionReady && containerWidth > 0 && colsReadyRef.current;
@@ -990,6 +1058,8 @@ function ListVirtualizedFeed({
     cols,
     layoutReady,
     userIntentRef,
+    pendingScrollRef,
+    layoutAnchoringRef,
     virtualizer,
     loadMore,
     hasMoreRef,
@@ -1016,6 +1086,7 @@ function ListVirtualizedFeed({
     if (target <= 1) return;
 
     let cancelled = false;
+    let cancelRowScroll: (() => void) | undefined;
     const initialIntent = userIntentRef.current;
     const isCancelled = () => cancelled || userIntentRef.current !== initialIntent;
     const prevScrollBehavior = document.documentElement.style.scrollBehavior;
@@ -1078,7 +1149,7 @@ function ListVirtualizedFeed({
         if (idx >= 0) {
           const rowIndex = Math.floor(idx / Math.max(1, colsRef.current));
           try {
-            scrollToFeedRow(virtualizer, rowIndex);
+            cancelRowScroll = scrollToFeedRow(virtualizer, rowIndex, pendingScrollRef);
           } catch { /* ignore */ }
           await waitFrames(1);
         }
@@ -1123,6 +1194,7 @@ function ListVirtualizedFeed({
     void run().catch(error => dlog('page-restore:error', error instanceof Error ? error.message : String(error)));
     return () => {
       cancelled = true;
+      cancelRowScroll?.();
       document.documentElement.style.scrollBehavior = prevScrollBehavior || '';
       restoringRef.current = false;
     };
@@ -1180,7 +1252,10 @@ function ListVirtualizedFeed({
         }
       `}</style>
       <div ref={rootRef} data-virtual-feed data-scroll-margin={effectiveScrollMargin} data-layout-ready={layoutReady}>
-        <div style={{ height: virtualizer.getTotalSize(), width: '100%', position: 'relative' }}>
+        <div
+          className={compact && rowCount > 0 ? "overflow-clip rounded-lg bg-card ring-1 ring-border" : undefined}
+          style={{ height: virtualizer.getTotalSize(), width: '100%', position: 'relative' }}
+        >
           {items.map((vi) => {
             const start = vi.index * cols;
             const rowPosts = visiblePosts.slice(start, start + cols);
@@ -1193,14 +1268,14 @@ function ListVirtualizedFeed({
                 style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translate3d(0, ${virtualRowOffset(vi.start, effectiveScrollMargin)}px, 0)`, willChange: 'transform' }}
               >
                 <div
-                  className="grid gap-4"
-                  style={{ gridTemplateColumns: `repeat(${Math.max(1, cols)}, minmax(0, 1fr))` }}
+                  className={compact ? "grid gap-px bg-border" : "grid gap-4"}
+                  style={{ gridTemplateColumns: `repeat(${compact ? rowPosts.length : Math.max(1, cols)}, minmax(0, 1fr))` }}
                 >
                   {rowPosts.map((post, i) => (
                     <div
                       key={post.id}
                       id={`post-${post.id}`}
-                      className="post-anchor relative isolate"
+                      className={`post-anchor relative isolate${compact ? ' min-w-0 bg-card' : ''}`}
                       style={{ scrollMarginTop: 'var(--sticky-top, 0px)' }}
                     >
                       {(() => {
@@ -1210,12 +1285,14 @@ function ListVirtualizedFeed({
                         const prevPage = prevId ? postIdToPageNumRef.current.get(prevId) : undefined;
                         const isPageStart = indexGlobal === 0 || pageNum !== prevPage;
                         return isPageStart ? (
-                          <div data-page-sentinel={pageNum} aria-hidden="true" style={{ display: 'block', height: 1 }} />
+                          <div data-page-sentinel={pageNum} aria-hidden="true" className={compact ? "absolute inset-x-0 top-0" : undefined} style={{ display: 'block', height: 1 }} />
                         ) : null;
                       })()}
                       <PostCard
                         postId={post.id}
                         layout={cardLayoutOverride ?? layout}
+                        compact={compact}
+                        usePostReader={usePostReader}
                         page={postIdToPageNumRef.current.get(post.id) || initialPage}
                         storageKeyPrefix={storageKeyPrefix}
                         sectionKey={sectionKey}
@@ -1226,14 +1303,14 @@ function ListVirtualizedFeed({
                     </div>
                   ))}
                 </div>
-                <div className="h-4" aria-hidden />
+                {compact ? (vi.index < rowCount - 1 && <div className="h-px bg-border" aria-hidden />) : <div className="h-4" aria-hidden />}
               </div>
             );
           })}
         </div>
 
         {enablePaging && <div ref={loaderRef} aria-label="infinite-loader" className="h-1" />}
-        {isFetching && hasMore && (
+        {isFetching && hasMore && (!compact || rowCount > 0) && (
           <div className="text-center text-muted-foreground py-4">불러오는 중...</div>
         )}
         {pagingNotice}
@@ -1247,6 +1324,8 @@ interface InfinitePostListProps {
   excludedPostIds?: string[];
   initialPage?: number;
   layout?: "list" | "grid";
+  compact?: boolean;
+  usePostReader?: boolean;
   jsonBase?: string;
   storageKeyPrefix?: string;
   enablePaging?: boolean;
@@ -1297,6 +1376,8 @@ export default function InfinitePostList({
   excludedPostIds,
   initialPage = 1,
   layout = "list",
+  compact = false,
+  usePostReader = compact,
   jsonBase,
   storageKeyPrefix = "",
   enablePaging = true,
@@ -1312,7 +1393,6 @@ export default function InfinitePostList({
   windowScrollMargin: windowScrollMarginProp = 'auto',
 }: InfinitePostListProps) {
   const { addPostsToSection, replacePostsForSection } = usePostCache();
-  const searchParams = useSearchParams();
   // --- Column change observer (for grid layout) ---
   const prevColsRef = useRef<number>(0);
   useEffect(() => {
@@ -1405,6 +1485,7 @@ export default function InfinitePostList({
   const recentFailRef = useRef<Map<number, number>>(new Map());
   const missingStreakRef = useRef(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  useFeedReaderReturn(usePostReader, layout === 'grid', storageKeyPrefix, rootRef);
   const [isFetching, setIsFetching] = useState(false);
   const selection = useCommunitySelection();
   const activeCommunity = community || "전체";
@@ -1418,14 +1499,16 @@ export default function InfinitePostList({
   );
   const prevSectionKeyRef = useRef(sectionKey);
   const sectionEpochRef = useRef(0);
-  const currentAbortRef = useRef<AbortController | null>(null);
   const manifestRef = useRef<ManifestSnapshot | null>(null);
   const manifestFetchTimeRef = useRef<number | null>(null);
-  const prefetchingRef = useRef<Set<string>>(new Set());
+  const manifestRequestRef = useRef<Promise<ManifestSnapshot | null> | null>(null);
+  const pageRequestsRef = useRef<{ controller: AbortController; inFlight: Map<string, Promise<PageResponse>> } | null>(null);
   useEffect(() => () => {
     sectionEpochRef.current += 1;
     fetchTokenRef.current += 1;
-    currentAbortRef.current?.abort();
+    manifestRequestRef.current = null;
+    pageRequestsRef.current?.controller.abort();
+    pageRequestsRef.current = null;
     isFetchingRef.current = false;
     lastLoadTriggerRef.current = { rowCount: -1, page: -1 };
   }, []);
@@ -1434,40 +1517,32 @@ export default function InfinitePostList({
     async (base: string | null | undefined) => {
       const epoch = sectionEpochRef.current;
       const isCurrent = () => sectionEpochRef.current === epoch && prevSectionKeyRef.current === sectionKey;
-      if (!isCurrent()) return { manifest: null, versionChanged: false };
-      if (!base) {
-        return { manifest: manifestRef.current, versionChanged: false };
+      if (!isCurrent() || !base) return null;
+
+      const lastFetchedAt = manifestFetchTimeRef.current;
+      if (lastFetchedAt !== null && Date.now() - lastFetchedAt < MANIFEST_TTL_MS) {
+        return manifestRef.current;
       }
+      if (manifestRequestRef.current) return manifestRequestRef.current;
 
-      const now = Date.now();
-      const prev = manifestRef.current;
-      const lastFetchedAt = prev?.fetchedAt ?? manifestFetchTimeRef.current;
-      if (lastFetchedAt && now - lastFetchedAt < MANIFEST_TTL_MS) {
-        return { manifest: prev, versionChanged: false };
-      }
-
-      const manifest = await cacheGetManifest(base);
-      if (!isCurrent()) return { manifest: null, versionChanged: false };
-      const fetchedAt = Date.now();
-      manifestFetchTimeRef.current = fetchedAt;
-      const maybeLastPage = (manifest as Record<string, unknown>)?.lastPage;
-
-      if (manifest?.generatedAt) {
-        const next = {
-          generatedAt: manifest.generatedAt,
-          lastPage: typeof maybeLastPage === "number" ? maybeLastPage : undefined,
-          hasMore: typeof manifest.hasMore === 'boolean' ? manifest.hasMore : undefined,
-          seedPolicy: typeof manifest.seedPolicy === 'string' ? manifest.seedPolicy : undefined,
-          fetchedAt,
-        };
-        const versionChanged = !prev || prev.generatedAt !== next.generatedAt;
-        manifestRef.current = next;
-        return { manifest: next, versionChanged };
-      }
-
-      const versionChanged = Boolean(prev?.generatedAt);
-      manifestRef.current = null;
-      return { manifest: null, versionChanged };
+      const request = cacheGetManifest(base, { allowCached: manifestRef.current === null }).catch(() => null).then(manifest => {
+        if (!isCurrent()) return null;
+        manifestFetchTimeRef.current = Date.now();
+        if (typeof manifest?.generatedAt === 'string' && manifest.generatedAt.trim()) {
+          manifestRef.current = {
+            generatedAt: manifest.generatedAt,
+            lastPage: typeof manifest.lastPage === 'number' ? manifest.lastPage : undefined,
+            hasMore: typeof manifest.hasMore === 'boolean' ? manifest.hasMore : undefined,
+            seedPolicy: typeof manifest.seedPolicy === 'string' ? manifest.seedPolicy : undefined,
+          };
+        }
+        // A failed refresh does not change the expected generation of subsequent pages.
+        return manifestRef.current;
+      }).finally(() => {
+        if (manifestRequestRef.current === request) manifestRequestRef.current = null;
+      });
+      manifestRequestRef.current = request;
+      return request;
     },
     [sectionKey],
   );
@@ -1527,18 +1602,18 @@ export default function InfinitePostList({
       initialCount: initialPosts.length,
     });
 
-    currentAbortRef.current?.abort();
-    currentAbortRef.current = null;
     fetchTokenRef.current += 1;
 
     manifestRef.current = null;
+    manifestRequestRef.current = null;
     loadedGenerationRef.current = null;
     excludedIdsRef.current = new Set(excludedPostIds);
     newVersionAvailableRef.current = false;
     setNewVersionAvailable(false);
     setLoadError(false);
     manifestFetchTimeRef.current = null;
-    prefetchingRef.current = new Set();
+    pageRequestsRef.current?.controller.abort();
+    pageRequestsRef.current = null;
     recentFailRef.current = new Map();
     missingStreakRef.current = 0;
 
@@ -1576,73 +1651,65 @@ export default function InfinitePostList({
     stopForNewGeneration,
   ]);
 
+  const requestPage = useCallback((base: string, pageNum: number, manifest: ManifestSnapshot): Promise<PageResponse> => {
+    // Prefetch and foreground loading share a request owned by this feed section.
+    const requests = pageRequestsRef.current ??= {
+      controller: new AbortController(),
+      inFlight: new Map<string, Promise<PageResponse>>(),
+    };
+    const { inFlight, controller: { signal } } = requests;
+    const { generatedAt, seedPolicy } = manifest;
+    const key = JSON.stringify([base, pageNum, generatedAt]);
+    const pending = inFlight.get(key);
+    if (pending) return pending;
+
+    const request = (async (): Promise<PageResponse> => {
+      const cached = await cacheReadPage(base, pageNum, generatedAt).catch(() => null);
+      signal.throwIfAborted();
+      if (cached !== null) return { status: 'ok', posts: cached as unknown as Post[] };
+
+      const res = await fetch(`${base}/page-${pageNum}.json`, { signal, cache: 'no-cache' });
+      if (res.status === 404) return { status: 'missing' };
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+      const data: { generatedAt?: unknown; posts?: unknown } | null = await res.json();
+      if (!Array.isArray(data?.posts)) throw new Error('Invalid feed page: posts must be an array');
+      if (data.posts.some(post => !post || typeof post !== 'object' || typeof post.id !== 'string' || !post.id)) {
+        throw new Error('Invalid feed page: each post must have an ID');
+      }
+      if ((seedPolicy === 'live-seed-dedupe' || typeof data.generatedAt === 'string') && data.generatedAt !== generatedAt) {
+        return { status: 'version-changed' };
+      }
+
+      const posts = (data.posts as (Post & { site?: string })[]).map(post => ({
+        ...post,
+        communityId: post.communityId || post.community || post.site || '',
+        communityLabel: post.communityLabel || post.community || post.site || '',
+      }));
+      signal.throwIfAborted();
+      if (manifestRef.current?.generatedAt === generatedAt) {
+        await cacheWritePage(base, pageNum, generatedAt, posts as unknown as ClientPost[]).catch(() => {});
+      }
+      return { status: 'ok', posts };
+    })().finally(() => inFlight.delete(key));
+    inFlight.set(key, request);
+    return request;
+  }, []);
+
   useEffect(() => {
     if (!enablePaging || !jsonBase) return;
 
-    const key = `prime|${jsonBase}`;
-    const warmSet = prefetchingRef.current;
-    if (warmSet.has(key)) return;
-
-    const abortController = new AbortController();
-    const { signal } = abortController;
-    warmSet.add(key);
-
-    (async () => {
-      try {
-        const { manifest, versionChanged } = await maybeRefreshManifest(jsonBase);
-        if (signal.aborted) return;
-
-        if (manifest?.generatedAt && manifest.hasMore !== false && manifest.lastPage !== 1) {
-          let cached: ClientPost[] | null = null;
-          if (!versionChanged) {
-            try {
-              cached = await cacheReadPage(jsonBase, FIRST_JSON_PAGE, manifest.generatedAt);
-            } catch {
-              cached = null;
-            }
-          }
-          if (signal.aborted) return;
-
-          if (!cached || cached.length === 0) {
-            try {
-              const res = await fetch(`${jsonBase}/page-${FIRST_JSON_PAGE}.json`, { signal });
-              if (!res.ok || signal.aborted) return;
-
-              const data = await res.json();
-              if (signal.aborted) return;
-              if ((manifest.seedPolicy === 'live-seed-dedupe' || typeof data.generatedAt === 'string') && data.generatedAt !== manifest.generatedAt) return;
-
-              const arr = (Array.isArray(data.posts) ? data.posts : []) as Post[];
-              const normalized = arr.map((p: Post & { community?: string; site?: string }) => ({
-                ...p,
-                communityId: p.communityId || p.community || p.site || undefined,
-                communityLabel: p.communityLabel || p.community || p.site || undefined,
-              })) as Post[];
-
-              if (signal.aborted) return;
-              await cacheWritePage(
-                jsonBase,
-                FIRST_JSON_PAGE,
-                manifest.generatedAt,
-                normalized as unknown as ClientPost[]
-              );
-            } catch {
-              /* ignore */
-            }
-          }
-        }
-      } catch {
-        /* ignore */
-      } finally {
-        warmSet.delete(key);
+    const epoch = sectionEpochRef.current;
+    let active = true;
+    void maybeRefreshManifest(jsonBase).then(manifest => {
+      if (!active || sectionEpochRef.current !== epoch) return;
+      if (manifest && manifest.hasMore !== false && manifest.lastPage !== 1) {
+        return requestPage(jsonBase, FIRST_JSON_PAGE, manifest);
       }
-    })();
+    }).catch(() => {});
 
-    return () => {
-      abortController.abort();
-      warmSet.delete(key);
-    };
-  }, [enablePaging, jsonBase, maybeRefreshManifest]);
+    return () => { active = false; };
+  }, [enablePaging, jsonBase, maybeRefreshManifest, requestPage]);
   // Expose minimal navigation API for modal to query sequence and request more
   const navRegistryKey = jsonBase || storageKeyPrefix || "__default__";
   const navApiRef = useRef<FeedNavigationApi | null>(null);
@@ -1651,21 +1718,17 @@ export default function InfinitePostList({
 
   // --- Core Data Fetching ---
   const loadPage = useCallback(
-    async (pageNum: number, signal?: AbortSignal): Promise<LoadResult> => {
-      const epoch = sectionEpochRef.current;
-      const isCurrent = () => !signal?.aborted && sectionEpochRef.current === epoch && prevSectionKeyRef.current === sectionKey;
+    async (pageNum: number, isCurrent: () => boolean): Promise<LoadResult> => {
       if (!isCurrent()) return { status: 'error', newPosts: [] };
       // Community does not affect network base; it is a pure client-side filter.
       const base = jsonBase;
       if (!base) return { status: "missing", newPosts: [] };
       dlog("loadPage:start", { pageNum, url: `${base}/page-${pageNum}.json` });
 
-      const url = `${base}/page-${pageNum}.json`;
-
-      const { manifest, versionChanged } = await maybeRefreshManifest(base);
-      if (!isCurrent()) return { status: 'error', newPosts: [] };
-      const generation = manifest?.generatedAt;
-      if (loadedGenerationRef.current && generation && loadedGenerationRef.current !== generation) {
+      const manifest = await maybeRefreshManifest(base);
+      if (!isCurrent() || !manifest) return { status: 'error', newPosts: [] };
+      const { generatedAt: generation } = manifest;
+      if (loadedGenerationRef.current && loadedGenerationRef.current !== generation) {
         stopForNewGeneration();
         return { status: 'error', newPosts: [] };
       }
@@ -1674,78 +1737,26 @@ export default function InfinitePostList({
         return { status: "error", newPosts: [] };
       }
 
-      // 1) Try IndexedDB cache (if manifest/version available)
-      if (generation && !versionChanged) {
-        try {
-          const cached = await cacheReadPage(base, pageNum, generation);
-          if (!isCurrent()) return { status: 'error', newPosts: [] };
-          if (cached && cached.length >= 0) {
-            loadedGenerationRef.current = generation ?? loadedGenerationRef.current;
-            const uniques = cached.filter((p) => !seenIdsRef.current.has(p.id) && !excludedIdsRef.current.has(p.id));
-            dlog("loadPage:cache-hit", { pageNum, cachedCount: cached.length, uniques: uniques.length });
-            return { status: uniques.length > 0 ? "ok-new" : "ok-dup", newPosts: uniques as unknown as Post[] };
-          }
-        } catch { /* ignore */ }
-      }
-
-      // 2) Network with retries
       for (let i = 0; i <= RETRY_BACKOFFS.length; i++) {
+        if (!isCurrent()) return { status: 'error', newPosts: [] };
         try {
-          const res = await fetch(url, { signal });
+          const result = await requestPage(base, pageNum, manifest);
           if (!isCurrent()) return { status: 'error', newPosts: [] };
-          if (res.status === 404) {
+          if (result.status === 'missing') {
             dlog("loadPage:404", { pageNum });
             recentFailRef.current.set(pageNum, Date.now());
             return { status: "missing", newPosts: [] };
           }
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-          const data = await res.json();
-          if (!isCurrent()) return { status: 'error', newPosts: [] };
-          if (generation && (manifest.seedPolicy === 'live-seed-dedupe' || typeof data.generatedAt === 'string') && data.generatedAt !== generation) {
+          if (result.status === 'version-changed') {
             stopForNewGeneration();
             return { status: 'error', newPosts: [] };
           }
-          const incomingRaw = (Array.isArray(data.posts) ? data.posts : []) as Post[];
-          // Normalize community fields for filtering/display
-          const incoming = incomingRaw.map((p: Post & { community?: string; site?: string }) => ({
-            ...p,
-            communityId: p.communityId || p.community || p.site || undefined,
-            communityLabel: p.communityLabel || p.community || p.site || undefined,
-          })) as Post[];
-          loadedGenerationRef.current = generation ?? loadedGenerationRef.current;
-          // Write-through to cache (best-effort)
-          try {
-            const ver = generation;
-            if (ver) await cacheWritePage(base, pageNum, ver, incoming as unknown as ClientPost[]);
-          } catch { /* ignore */ }
-          if (!isCurrent()) return { status: 'error', newPosts: [] };
-          // Prefetch next page in background
-          try {
-            const next = pageNum + 1;
-            const key = `${base}|${next}`;
-            if ((manifest?.lastPage === undefined || next <= manifest.lastPage) && !prefetchingRef.current.has(key)) {
-              prefetchingRef.current.add(key);
-              (async () => {
-                try {
-                  const r = await fetch(`${base}/page-${next}.json`, { cache: 'no-store' });
-                  if (r.ok) {
-                    const d = await r.json();
-                    if (generation && (manifest.seedPolicy === 'live-seed-dedupe' || typeof d.generatedAt === 'string') && d.generatedAt !== generation) return;
-                    const arr = (Array.isArray(d.posts) ? d.posts : []) as Post[];
-                    const norm = arr.map((p: Post & { community?: string; site?: string }) => ({
-                      ...p,
-                      communityId: p.communityId || p.community || p.site || undefined,
-                      communityLabel: p.communityLabel || p.community || p.site || undefined,
-                    })) as Post[];
-                    const ver2 = generation;
-                    if (ver2) await cacheWritePage(base, next, ver2, norm as unknown as ClientPost[]);
-                  }
-                } catch { /* ignore */ }
-                finally { prefetchingRef.current.delete(key); }
-              })();
-            }
-          } catch { /* ignore */ }
+          loadedGenerationRef.current = generation;
+          const next = pageNum + 1;
+          if (manifest.lastPage === undefined || next <= manifest.lastPage) {
+            void requestPage(base, next, manifest).catch(() => {});
+          }
+          const incoming = result.posts;
           const sampleIds = incoming.slice(0, 5).map((p) => p.id);
           dlog("loadPage:ok", { pageNum, incomingCount: incoming.length, sampleIds });
           const uniques = incoming.filter((p) => !seenIdsRef.current.has(p.id) && !excludedIdsRef.current.has(p.id));
@@ -1760,7 +1771,7 @@ export default function InfinitePostList({
           };
         } catch (e: unknown) {
           const message = e instanceof Error ? e.message : String(e);
-          dlog("loadPage:error", { pageNum, attempt: i, message, aborted: signal?.aborted });
+          dlog("loadPage:error", { pageNum, attempt: i, message });
           if (!isCurrent()) {
             return { status: "error", newPosts: [] };
           }
@@ -1774,44 +1785,32 @@ export default function InfinitePostList({
       }
       return { status: "error", newPosts: [] };
     },
-    [jsonBase, maybeRefreshManifest, sectionKey, stopForNewGeneration]
+    [jsonBase, maybeRefreshManifest, requestPage, stopForNewGeneration]
   );
 
   const loadMore = useCallback(async () => {
     // A caller may retain an exported navigation API after the section changes.
-    // Reject it before it can abort or lock the new section's active request.
+    // Reject it before it can lock the new section's active request.
     if (prevSectionKeyRef.current !== sectionKey) return;
     if (isFetchingRef.current || !hasMoreRef.current) return;
     const epoch = sectionEpochRef.current;
-    const ac = new AbortController();
-    currentAbortRef.current?.abort();
-    currentAbortRef.current = ac;
     const myToken = ++fetchTokenRef.current;
     const isCurrent = () => fetchTokenRef.current === myToken && sectionEpochRef.current === epoch && prevSectionKeyRef.current === sectionKey;
     isFetchingRef.current = true;
     setIsFetching(true);
     try {
 
-    // Pre-flight check: if manifest is missing, assume no pages and stop.
-    if (!manifestRef.current) {
-      const base = jsonBase;
-      if (base) {
-        const { manifest } = await maybeRefreshManifest(base);
-        if (!isCurrent()) return;
-        if (manifest?.generatedAt) {
-          // manifestRef updated by helper
-        } else {
-          setHasMore(false);
-          hasMoreRef.current = false;
-          setLoadError(true);
-          return;
-        }
-      } else {
-        // no jsonBase, no paging
-        setHasMore(false);
-        hasMoreRef.current = false;
-        return;
-      }
+    const manifest = await maybeRefreshManifest(jsonBase);
+    if (!isCurrent()) return;
+    if (!jsonBase || !manifest) {
+      setHasMore(false);
+      hasMoreRef.current = false;
+      if (jsonBase) setLoadError(true);
+      return;
+    }
+    if (loadedGenerationRef.current && loadedGenerationRef.current !== manifest.generatedAt) {
+      stopForNewGeneration();
+      return;
     }
 
     dlog(`loadMore:start (instance #${instanceIdRef.current})`, { 
@@ -1839,7 +1838,7 @@ export default function InfinitePostList({
       }
       currentPage = nextPage;
       pagesTried++;
-      const { status, newPosts } = await loadPage(currentPage, ac.signal);
+      const { status, newPosts } = await loadPage(currentPage, isCurrent);
       dlog("loadMore:pageResult", {
         triedPage: currentPage,
         pagesTried,
@@ -1882,7 +1881,7 @@ export default function InfinitePostList({
           let foundAhead = false;
           for (let k = 1; k <= MISSING_LOOKAHEAD; k++) {
             const probePage = currentPage + k;
-            const probe = await loadPage(probePage, ac.signal);
+            const probe = await loadPage(probePage, isCurrent);
             if (!isCurrent()) return;
             if (probe.status === 'error') {
               hadError = true;
@@ -1997,7 +1996,7 @@ export default function InfinitePostList({
         setIsFetching(false);
       }
     }
-  }, [loadPage, addPostsToSection, jsonBase, maybeRefreshManifest, sectionKey]);
+  }, [loadPage, addPostsToSection, jsonBase, maybeRefreshManifest, sectionKey, stopForNewGeneration]);
 
   const ensureBelowBufferRows = useCallback(async (anchorId: string) => {
     const metrics = bufferMetricsRef.current;
@@ -2014,13 +2013,6 @@ export default function InfinitePostList({
       guard++;
     }
   }, [loadMore]);
-
-  // --- Effects ---
-
-  // No initial restore; just ensure we abort inflight on unmount
-  useEffect(() => {
-    return () => { currentAbortRef.current?.abort(); };
-  }, []);
 
   // --- Rendering ---
   const communityFilteredPosts = useMemo(() => {
@@ -2055,6 +2047,17 @@ export default function InfinitePostList({
   // Keep a ref to always point to the latest visiblePosts
   const visiblePostsRef = useRef<Post[]>(visiblePosts);
   useLayoutEffect(() => { visiblePostsRef.current = visiblePosts; }, [visiblePosts]);
+
+  const hasActiveFilter = activeCommunities !== null || activeCommunity !== '전체' || readFilter !== 'all';
+  const shouldLoadEmptyFilteredFeed = enablePaging && hasMore && hasActiveFilter && visiblePosts.length === 0;
+  useEffect(() => {
+    // The virtual tail cannot trigger loading when the filters hide every row.
+    if (!shouldLoadEmptyFilteredFeed || isFetching || isFetchingRef.current) return;
+    const previous = lastLoadTriggerRef.current;
+    if (previous.rowCount === 0 && previous.page === page) return;
+    lastLoadTriggerRef.current = { rowCount: 0, page };
+    void loadMore();
+  }, [shouldLoadEmptyFilteredFeed, isFetching, page, loadMore]);
 
   // --- Feed metrics (read/unread counts) broadcast ---
   type FeedMetrics = { key: string; total: number; read: number; unread: number };
@@ -2189,7 +2192,21 @@ export default function InfinitePostList({
     return () => { mutation.disconnect(); io.disconnect(); if (raf) cancelAnimationFrame(raf); };
   }, [enablePaging, visiblePosts]);
 
-  const pagingNotice = !enablePaging || hasMore ? null : newVersionAvailable ? (
+  const compactEmptyNotice = compact && visiblePosts.length === 0 && !newVersionAvailable && !loadError ? (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+      <p role="status" className="py-2">
+        {shouldLoadEmptyFilteredFeed || (isFetching && hasMore)
+          ? '조건에 맞는 글을 찾고 있어요.'
+          : activeCommunities !== null ? '선택한 커뮤니티의 글이 없어요.' : '표시할 글이 없어요.'}
+      </p>
+      {!hasMore && activeCommunities !== null && (
+        <button type="button" onClick={() => setCommunitySelection(null)} className="min-h-9 rounded-md border border-border bg-background px-2.5 text-xs font-semibold text-foreground hover:bg-secondary">
+          전체 보기
+        </button>
+      )}
+    </div>
+  ) : null;
+  const pagingNotice = compactEmptyNotice ?? (!enablePaging || hasMore ? null : newVersionAvailable ? (
     <div role="status" className="col-span-full flex items-center justify-center gap-3 py-4 text-sm text-muted-foreground">
       <span>새 글 목록이 업데이트되었습니다.</span>
       <button type="button" className="underline underline-offset-4" onClick={() => {
@@ -2206,7 +2223,6 @@ export default function InfinitePostList({
       <button type="button" className="underline underline-offset-4" onClick={() => {
         recentFailRef.current.clear();
         missingStreakRef.current = 0;
-        manifestRef.current = null;
         manifestFetchTimeRef.current = null;
         setLoadError(false);
         hasMoreRef.current = true;
@@ -2217,7 +2233,7 @@ export default function InfinitePostList({
     </div>
   ) : (
     <div className="col-span-full text-center text-muted-foreground py-4">더 이상 글이 없습니다.</div>
-  );
+  ));
 
   if (layout === 'list') {
     return (
@@ -2227,6 +2243,8 @@ export default function InfinitePostList({
         initialPosts={initialPosts}
         visiblePosts={visiblePosts}
         layout={layout}
+        compact={compact}
+        usePostReader={usePostReader}
         cardLayoutOverride={cardLayoutOverride}
         sectionKey={sectionKey}
         listColumns={listColumns}
@@ -2262,6 +2280,10 @@ export default function InfinitePostList({
   }
 
   // Grid path
+  if (compact && !enablePaging && visiblePosts.length === 0) {
+    return <span hidden data-empty-compact-section />;
+  }
+
   return (
     <>
       <style jsx global>{`
@@ -2291,25 +2313,36 @@ export default function InfinitePostList({
       `}</style>
       <div
         ref={rootRef}
-        className={"grid gap-4"}
+        className={compact
+          ? "grid grid-cols-1 gap-px overflow-clip rounded-lg border border-border bg-border @min-[520px]/feed:grid-cols-2"
+          : "grid gap-4"}
         style={gridColumnsOverride && gridColumnsOverride > 0
           ? { gridTemplateColumns: `repeat(${Math.max(1, Math.floor(gridColumnsOverride))}, minmax(0, 1fr))` }
-          : { gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, 22rem), 1fr))` }}
+          : compact ? undefined : { gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, 22rem), 1fr))` }}
       >
         {visiblePosts.map((post, index) => (
-          <div key={post.id} id={`post-${post.id}`} className="post-anchor relative isolate" style={{ scrollMarginTop: 'var(--sticky-top, 0px)' }}>
+          <div
+            key={post.id}
+            ref={post.home ? node => observeHomeCard(node, post.home) : undefined}
+            id={`post-${post.id}`}
+            className={`post-anchor relative isolate${compact ? ' min-w-0 bg-card odd:last:col-span-full' : ''}`}
+            style={{ scrollMarginTop: 'var(--sticky-top, 0px)' }}
+          >
             {(() => {
               const pageNum = postIdToPageNumRef.current.get(post.id) || initialPage;
               const prevId = visiblePosts[index - 1]?.id;
               const prevPage = prevId ? postIdToPageNumRef.current.get(prevId) : undefined;
               const isPageStart = index === 0 || pageNum !== prevPage;
               return isPageStart ? (
-                <div data-page-sentinel={pageNum} aria-hidden="true" style={{ display: 'block', height: 1 }} />
+                <div data-page-sentinel={pageNum} aria-hidden="true" className={compact ? "absolute inset-x-0 top-0" : undefined} style={{ display: 'block', height: 1 }} />
               ) : null;
             })()}
+            {!compact && post.home?.initial && <span className="block px-3 pt-1 text-xs font-medium text-muted-foreground">초기 반응</span>}
             <PostCard
               postId={post.id}
               layout={layout}
+              compact={compact}
+              usePostReader={usePostReader}
               page={postIdToPageNumRef.current.get(post.id) || initialPage}
               storageKeyPrefix={storageKeyPrefix}
               sectionKey={sectionKey}

@@ -7,7 +7,7 @@
 | 구성 | 산출물/역할 |
 | --- | --- |
 | Next.js / OpenNext | `.open-next/worker.js`, `.open-next/assets` |
-| 사전 생성 HTML/RSC | Workers Static Assets 기반 읽기 전용 incremental cache |
+| 사전 생성 HTML/RSC | Workers Static Assets 기반 읽기 전용 incremental cache. 홈 이슈의 관련 글 메타데이터를 포함 |
 | 검색·홈·카테고리·전체·키워드 JSON | `public/data`에서 생성해 Workers 자산에 포함 |
 | 상세 JSON | 기존 R2 버킷의 `data/posts/v1/{id}.json`에 별도로 업로드 |
 | 클라이언트 데이터 캐시 | 기존 manifest·IndexedDB·메모리·읽음/복원 동작 유지 |
@@ -69,7 +69,7 @@ pnpm exec opennextjs-cloudflare deploy -- --keep-vars
 
 ## 상세 JSON의 같은 origin 연결
 
-현재 상세 모달은 **`/data/posts/v1/{id}.json`**을 상대 URL로 요청한다. CI는 상세 JSON을 사이트 자산에서 제외해 별도 R2에 올린다. 따라서 Worker 배포만으로 이 URL과 실제 R2가 연결되지는 않는다.
+상세 모달과 홈·카테고리의 읽기 화면은 **`/data/posts/v1/{id}.json`**을 상대 URL로 요청한다. CI는 상세 JSON을 사이트 자산에서 제외해 별도 R2에 올린다. 따라서 Worker 배포만으로 이 URL과 실제 R2가 연결되지는 않는다.
 
 기존 운영의 R2 프록시/라우팅 구성을 확인하고 새 운영 도메인에서도 `/data/posts/v1/*`가 **기존 R2 버킷의 `data/posts/v1/*` 객체**를 반환하게 연결한다. 새 Next incremental-cache 버킷을 만들거나 모달을 다른 origin으로 바꾸는 작업으로 대체하지 않는다. R2 custom domain만 연결하면 앱의 같은 origin 경로가 자동으로 만들어지는 것은 아니다.
 
@@ -78,7 +78,8 @@ Worker 테스트 URL에서도 이 경로를 검증하려면 별도의 동일 경
 운영 연결 후 다음을 확인한다.
 
 - 존재하는 상세 JSON의 직접 URL이 200과 JSON Content-Type을 반환한다.
-- 홈·카테고리에서 상세 모달을 열어 본문/댓글/관련 글을 조회할 수 있다.
+- 홈 이슈의 관련 글 목록은 상세 JSON 요청 없이 제목과 출처를 표시한다. 커뮤니티를 선택하면 대표 글과 관련 글에 같은 조건이 적용된다.
+- 홈·카테고리 글이나 홈의 관련 글을 열면 읽기 화면에서 본문을 볼 수 있다. 상세 파일이 없는 글은 검증된 원문 링크로 이동할 수 있다.
 - 존재하지 않는 JSON은 올바른 404이며 사이트 HTML을 JSON 대신 반환하지 않는다.
 - 목록/manifest와 상세가 같은 데이터 세대를 보며, 새 콘텐츠 업로드 후 실제 응답이 갱신된다.
 - 쿠키/Clerk origin·리디렉션·trailing slash·브라우저 console·Worker 로그를 확인한다.

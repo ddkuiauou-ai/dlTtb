@@ -29,18 +29,23 @@ test("actual home JSON builder publishes complete fixture generations without pr
     schemaCreated = true;
     await client.query(`SET search_path TO ${schema}`);
     await client.query(`
-      CREATE TABLE posts (id text PRIMARY KEY, url text, title text, site text, board text, comment_count integer, like_count integer, view_count integer, timestamp timestamptz, content text, is_deleted boolean);
+      CREATE TABLE posts (id text PRIMARY KEY, url text, title text, site text, board text, comment_count integer, like_count integer, view_count integer, timestamp timestamptz, content text, content_html text, is_deleted boolean);
       CREATE TABLE sites (id text, board text, name text);
       CREATE TABLE mv_post_trends_30m (post_id text, hot_score integer);
       CREATE TABLE post_images (post_id text, url text);
-      CREATE TABLE post_embeds (post_id text, type text, thumbnail text, url text);
+      CREATE TABLE post_embeds (post_id text, type text, thumbnail text, url text, mime_type text);
       CREATE TABLE cluster_posts (post_id text, cluster_id text);
       CREATE TABLE clusters (id text, size integer);
       INSERT INTO sites VALUES ('fixture', 'board', 'Fixture');
     `);
     const seed = async (count: number) => {
       await client.query("TRUNCATE posts");
-      await client.query(`INSERT INTO posts SELECT 'post-' || n, 'https://example.test/' || n, 'Fixture ' || n, 'fixture', 'board', 0, 0, 1000 - n, NOW() - INTERVAL '1 minute', '', FALSE FROM generate_series(0, $1::integer - 1) AS n`, [count]);
+      await client.query(`
+        INSERT INTO posts (id, url, title, site, board, comment_count, like_count, view_count, timestamp, content, is_deleted)
+        SELECT 'post-' || n, 'https://example.test/' || n, 'Fixture ' || n, 'fixture', 'board', 0, 0,
+          1000 - n, NOW() - (n + 1) * INTERVAL '1 minute', '', FALSE
+        FROM generate_series(0, $1::integer - 1) AS n
+      `, [count]);
     };
     const build = async () => {
       await new Promise<void>((resolve, reject) => {

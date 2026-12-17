@@ -40,11 +40,11 @@ export function readFeedViewportAnchor(root: HTMLElement): FeedViewportAnchor | 
   return closest;
 }
 
-/** Apply only the residual movement; the browser may already have anchored the viewport. */
-export function correctFeedViewportAnchor(root: HTMLElement, anchor: FeedViewportAnchor): boolean {
+/** Correct the remaining viewport offset and return the measured delta. */
+export function correctFeedViewportAnchor(root: HTMLElement, anchor: FeedViewportAnchor): number | null {
   const element = findFeedAnchorElement(root, anchor.id);
-  if (!element) return false;
+  if (!element) return null;
   const delta = element.getBoundingClientRect().top - anchor.top;
   if (Math.abs(delta) > 0.5) window.scrollBy({ top: delta, behavior: 'auto' });
-  return true;
+  return delta;
 }

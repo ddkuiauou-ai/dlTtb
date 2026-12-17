@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { LayoutGrid, List, Clock as ClockIcon, CircleDot, Circle } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import type { ViewMode, ReadFilter } from "@/lib/feed-prefs";
@@ -91,6 +91,9 @@ export function FeedControls({
     }, [metricsKey]);
 
     const isMobile = useIsMobile();
+    const nextView = viewMode === 'grid' ? 'list' : 'grid';
+    const viewAction = nextView === 'grid' ? '그리드 보기' : '리스트 보기';
+    const ViewIcon = nextView === 'grid' ? LayoutGrid : List;
 
     return (
         <div className={`flex items-center gap-3 transition-opacity ${isPending ? 'opacity-75' : ''}`}>
@@ -173,16 +176,6 @@ export function FeedControls({
                             )}
                             <span className="sr-only">{readFilter === 'read' ? '현재 보기: 읽은 글만' : '현재 보기: 전체/안 읽은 글 필터'}</span>
                         </button>
-
-                        <button
-                            type="button"
-                            aria-label="보기 모드"
-                            className="rounded-md border px-2 py-1"
-                            onClick={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')}
-                            title="그리드/리스트 전환"
-                        >
-                            {viewMode === 'grid' ? <List className="h-4 w-4" /> : <LayoutGrid className="h-4 w-4" />}
-                        </button>
                     </>
                 ) : (
                     <>
@@ -261,22 +254,19 @@ export function FeedControls({
                             )}
                             <span className="sr-only">{readFilter === 'read' ? '현재 보기: 읽은 글만' : '현재 보기: 전체/안 읽은 글 필터'}</span>
                         </button>
-
-                        <ToggleGroup
-                            type="single"
-                            value={viewMode}
-                            onValueChange={(value) => { if (value) setViewMode(value as ViewMode); }}
-                            aria-label="보기 모드"
-                        >
-                            <ToggleGroupItem value="grid" aria-label="그리드 보기">
-                                <LayoutGrid className="h-4 w-4" />
-                            </ToggleGroupItem>
-                            <ToggleGroupItem value="list" aria-label="리스트 보기">
-                                <List className="h-4 w-4" />
-                            </ToggleGroupItem>
-                        </ToggleGroup>
                     </>
                 )}
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="size-9"
+                    aria-label={viewAction}
+                    title={viewAction}
+                    onClick={() => setViewMode(nextView)}
+                >
+                    <ViewIcon aria-hidden="true" />
+                </Button>
             </fieldset>
             <span className="sr-only" aria-live="polite">
                 {metrics ? `전체 ${metrics.total}개, 안 읽은 글 ${metrics.unread}개, 읽은 글 ${metrics.read}개` : ''}

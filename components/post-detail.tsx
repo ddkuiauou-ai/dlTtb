@@ -79,7 +79,7 @@ export function PostDetail({ post, inDialog }: PostDetailProps) {
   // Normalize enrichment arrays
   const categories = Array.isArray(post.categories) ? post.categories : [];
   const tags = Array.isArray(post.keywords) ? post.keywords : [];
-  const hasYouTube = post.embeds.some((e) => e.type === 'youtube');
+  const hasYouTube = categories.includes('유튜브') || post.embeds.some((e) => e.type === 'youtube');
   const hasX = post.embeds.some((e) => e.type === 'X');
 
   // Enhance media UX inside crawled HTML (open large images in new tab)

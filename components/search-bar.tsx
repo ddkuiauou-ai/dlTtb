@@ -1,136 +1,212 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import MiniSearch, { type SearchResult } from 'minisearch';
 import { Button } from '@/components/ui/button';
-import { DialogTitle } from "@/components/ui/dialog";
-import { CommandDialog, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
 import { File, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-// Define the structure of the documents we stored in the index
 interface SearchDocument {
   id: string;
   title: string;
   image?: string;
 }
 
-export function SearchBar({ compact = false }: { compact?: boolean }) {
+type IndexState =
+  | { status: 'idle' | 'loading' | 'error' }
+  | { status: 'ready'; index: MiniSearch<SearchDocument> };
+
+function subscribeToPlatform() {
+  return () => {};
+}
+
+interface SearchBarProps {
+  compact?: boolean;
+  home?: boolean;
+  onOpenRequest?: (method: 'shortcut' | 'click') => HTMLElement | null | undefined;
+}
+
+export function SearchBar({ compact = false, home = false, onOpenRequest }: SearchBarProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [results, setResults] = useState<(SearchResult & SearchDocument)[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [indexState, setIndexState] = useState<IndexState>({ status: 'idle' });
+  const indexRequest = useRef<Promise<void> | null>(null);
+  const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef<HTMLElement | null>(null);
+  const appleKeyboard = useSyncExternalStore(
+    subscribeToPlatform,
+    () => /Mac|iPhone|iPad/.test(navigator.platform),
+    () => false,
+  );
 
-  // Use a ref to hold the minisearch instance
-  const miniSearch = useRef<MiniSearch<SearchDocument> | null>(null);
+  const loadIndex = useCallback(() => {
+    if (indexRequest.current) return;
+    setIndexState({ status: 'loading' });
+    indexRequest.current = fetch('/data/search-index.json')
+      .then(response => {
+        if (!response.ok) throw new Error(`Search index returned ${response.status}`);
+        return response.text();
+      })
+      .then(data => {
+        const index = MiniSearch.loadJSON<SearchDocument>(data, {
+          fields: ['title', 'content', 'keywords'],
+          storeFields: ['id', 'title', 'image'],
+          idField: 'id',
+        });
+        setIndexState({ status: 'ready', index });
+      })
+      .catch(error => {
+        indexRequest.current = null;
+        setIndexState({ status: 'error' });
+        console.error('Failed to load search index:', error);
+      });
+  }, []);
 
-  // Effect to handle keyboard shortcut for opening the search
+  const showSearch = useCallback((method: 'shortcut' | 'click') => {
+    restoreFocus.current = onOpenRequest?.(method) ?? trigger.current;
+    loadIndex();
+    setOpen(true);
+  }, [loadIndex, onOpenRequest]);
+
   useEffect(() => {
-    const down = (e: KeyboardEvent) => {
-      if (e.key === 'k' && (e.metaKey || e.ctrlKey) && trigger.current?.getClientRects().length) {
-        e.preventDefault();
-        setOpen((open) => !open);
-      }
+    const onShortcut = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented || event.repeat || event.isComposing || event.key.toLowerCase() !== 'k' ||
+        !(event.metaKey || event.ctrlKey) || !trigger.current?.getClientRects().length
+      ) return;
+      event.preventDefault();
+      if (!open) showSearch('shortcut');
+      else setOpen(false);
     };
-    document.addEventListener('keydown', down);
-    return () => document.removeEventListener('keydown', down);
-  }, []);
+    document.addEventListener('keydown', onShortcut);
+    return () => document.removeEventListener('keydown', onShortcut);
+  }, [open, showSearch]);
 
-  // 2) 다이얼로그 열릴 때 로드
-  useEffect(() => {
-    if (open && !miniSearch.current) {
-      setLoading(true);
-      fetch('/data/search-index.json')
-        .then(res => res.text())
-        .then(data => {
-          miniSearch.current = MiniSearch.loadJSON<SearchDocument>(data, {
-            fields: ['title', 'content', 'keywords'],
-            storeFields: ['id', 'title', 'image'],
-            idField: 'id',
-          });
-        })
-        .catch(err => console.error('Failed to load search index:', err))
-        .finally(() => setLoading(false));
-    }
-  }, [open]);
-
-  // 3) 검색 시 null 가드
-  const handleSearch = useCallback((query: string) => {
-    setSearch(query);
-    const ms = miniSearch.current;
-    if (query.length > 1 && ms) {
-      // 결과에 storeFields가 이미 포함됨
-      const searchResults = ms.search(query, { prefix: true, fuzzy: 0.2 }) as Array<SearchResult & SearchDocument>;
-      setResults(searchResults);
-    } else {
-      setResults([]);
-    }
-  }, []);
-
-  const handleSelect = (id: string) => {
-    router.push(`/posts/${id}`);
-    setOpen(false);
-  };
+  const query = search.trim();
+  const indexFailed = indexState.status === 'error';
+  const indexMessage = indexFailed ? '검색을 불러오지 못했어요.' : indexState.status === 'loading' ? '검색 준비 중' : '';
+  const results = useMemo(() => {
+    if (query.length < 2 || indexState.status !== 'ready') return [];
+    return indexState.index.search(query, { prefix: true, fuzzy: 0.2 }) as (SearchResult & SearchDocument)[];
+  }, [indexState, query]);
 
   return (
     <>
       <Button
         ref={trigger}
+        type="button"
         variant="outline"
         className={cn(
-          "relative h-9 w-full rounded-[0.5rem] bg-muted text-sm font-normal text-muted-foreground shadow-none",
-          compact ? "justify-center px-0" : "justify-start px-3 lg:pr-14",
+          home
+            ? 'size-10 shrink-0 gap-1.5 rounded-lg border-border bg-card px-2 text-[13px] font-semibold shadow-none md:w-auto md:px-2.5 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11'
+            : 'relative h-9 w-full rounded-[0.5rem] bg-muted text-sm font-normal text-muted-foreground shadow-none',
+          !home && (compact ? 'justify-center px-0' : 'justify-start px-3 lg:pr-14'),
         )}
         aria-label="게시물 검색"
+        aria-keyshortcuts="Meta+K Control+K"
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen(true)}
+        onClick={() => showSearch('click')}
       >
         <Search aria-hidden="true" />
-        {!compact && (
+        {home ? (
+          <>
+            <span className="hidden md:inline">게시물 검색</span>
+            <kbd aria-hidden="true" className="hidden rounded-sm border border-border px-1 text-[10px] font-medium text-muted-foreground min-[1100px]:inline">
+              {appleKeyboard ? '⌘ K' : 'Ctrl K'}
+            </kbd>
+          </>
+        ) : !compact && (
           <>
             <span className="hidden lg:inline-flex">게시물 검색...</span>
             <span className="inline-flex lg:hidden">검색...</span>
-            <kbd className="pointer-events-none absolute right-2 hidden h-5 select-none items-center rounded border bg-background px-1 font-sans text-[10px] font-medium lg:flex">
-              Ctrl K
+            <kbd aria-hidden="true" className="pointer-events-none absolute right-2 hidden h-5 select-none items-center rounded border bg-background px-1 font-sans text-[10px] font-medium lg:flex">
+              {appleKeyboard ? '⌘ K' : 'Ctrl K'}
             </kbd>
           </>
         )}
       </Button>
 
-      <CommandDialog open={open} onOpenChange={setOpen}>
-        <DialogTitle className="sr-only">검색하기</DialogTitle>
-
-        <CommandInput
-          placeholder="무엇이든 검색하세요..."
-          value={search}
-          onValueChange={handleSearch}
-        />
-        <CommandList>
-          {loading && <CommandEmpty>인덱스를 불러오는 중...</CommandEmpty>}
-          {!loading && results.length === 0 && search.length > 1 && <CommandEmpty>검색 결과가 없습니다.</CommandEmpty>}
-          <CommandGroup heading="게시물">
-            {results.map(({ id, title, image }) => (
-              <CommandItem
-                key={id}
-                value={`${title}-${id}`}
-                onSelect={() => handleSelect(id)}
-                className="post-thumbnail-option flex items-center"
-              >
-                {image ? (
-                  <img src={image} alt="" className="post-thumbnail mr-2 h-8 w-8 object-cover rounded" />
-                ) : (
-                  <File className="mr-2 h-4 w-4" />
-                )}
-                <span>{title}</span>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        </CommandList>
-      </CommandDialog>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent
+          animation="fade"
+          closeLabel="닫기"
+          data-post-search-dialog
+          className="z-[52] w-[calc(100%-1.5rem)] max-w-[30rem] gap-0 overflow-hidden rounded-xl bg-popover p-0 [&>button:last-child]:top-1.5 [&>button:last-child]:right-2 [&>button:last-child]:grid [&>button:last-child]:size-9 [&>button:last-child]:place-items-center"
+          onOpenAutoFocus={event => {
+            event.preventDefault();
+            input.current?.focus({ preventScroll: true });
+          }}
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            const target = restoreFocus.current;
+            (target?.getClientRects().length ? target : trigger.current)?.focus({ preventScroll: true });
+          }}
+        >
+          <DialogTitle className="px-4 pt-4 pb-3 text-base font-bold">게시물 검색</DialogTitle>
+          <Command label="게시물 검색어" shouldFilter={false} vimBindings={false} className="rounded-none">
+            <CommandInput
+              ref={input}
+              aria-label="게시물 검색어"
+              placeholder="제목이나 키워드를 입력하세요"
+              value={search}
+              onValueChange={setSearch}
+              className="text-base sm:text-sm"
+            />
+            <div className="flex min-h-8 items-center justify-between gap-2 px-4 py-1 text-xs text-muted-foreground">
+              <DialogDescription className={cn('text-xs', indexFailed && 'sr-only')}>전체 커뮤니티에서 검색</DialogDescription>
+              <span role="status">{indexMessage}</span>
+              {indexFailed && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 shrink-0 px-2 text-xs"
+                  onKeyDown={event => {
+                    if (event.key === 'Enter') event.stopPropagation();
+                  }}
+                  onClick={() => {
+                    loadIndex();
+                    input.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  다시 시도
+                </Button>
+              )}
+            </div>
+            <CommandList className="max-h-[min(19rem,45dvh)] overscroll-contain">
+              {indexState.status === 'ready' && query.length >= 2 && <CommandEmpty>일치하는 게시물이 없어요.</CommandEmpty>}
+              {results.length > 0 && (
+                <CommandGroup aria-label="게시물 검색 결과" className="p-2">
+                  {results.map(({ id, title, image }) => (
+                    <CommandItem
+                      key={id}
+                      value={id}
+                      onSelect={() => {
+                        setOpen(false);
+                        router.push(`/posts/${id}`);
+                      }}
+                      className="min-h-10 cursor-pointer"
+                    >
+                      {image ? (
+                        <img src={image} alt="" className="size-8 shrink-0 rounded object-cover" />
+                      ) : (
+                        <File aria-hidden="true" className="mx-2.5 text-muted-foreground" />
+                      )}
+                      <span className="min-w-0 wrap-anywhere">{title}</span>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              )}
+            </CommandList>
+          </Command>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

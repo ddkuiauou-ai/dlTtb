@@ -55,7 +55,7 @@ export function reconcileFeedSeed<T extends FeedPost>({
 }
 
 /** Prefer the current anchor, then the closest surviving neighbor from the old feed. */
-export function findSurvivingFeedAnchor(previousIds: readonly string[], nextIds: ReadonlySet<string>, anchorId: string | null): string | null {
+export function findSurvivingFeedAnchor(previousIds: readonly string[], nextIds: Pick<ReadonlySet<string>, 'has' | 'keys'>, anchorId: string | null): string | null {
   if (anchorId && nextIds.has(anchorId)) return anchorId;
   const index = anchorId ? previousIds.indexOf(anchorId) : -1;
   if (index >= 0) {
@@ -66,5 +66,5 @@ export function findSurvivingFeedAnchor(previousIds: readonly string[], nextIds:
       if (before && nextIds.has(before)) return before;
     }
   }
-  return nextIds.values().next().value ?? null;
+  return nextIds.keys().next().value ?? null;
 }

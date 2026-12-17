@@ -19,7 +19,7 @@ for (const [name, nodeEnv, phase, shouldRecord] of [
     t.mock.method(db.$client, "query", async ({ text }: { text: string }, params: unknown[]) => {
       const insert = text.match(/INSERT INTO (post_rotation|cluster_rotation)/);
       if (insert) {
-        writes.push([insert[1], ...params.slice(0, 2)]);
+        writes.push([insert[1], ...params.slice(0, 3)]);
         return { rows: [] };
       }
       if (text.includes("FROM mv_post_trends_agg")) {
@@ -47,10 +47,10 @@ for (const [name, nodeEnv, phase, shouldRecord] of [
     assert.deepEqual(ranked.map(post => post.id), ["ranked"]);
     assert.deepEqual(issues.map(post => post.id), ["issue"]);
     assert.deepEqual(writes, shouldRecord ? [
-      ["cluster_rotation", "visible", "3h"],
-      ["post_rotation", "ranked", "3h"],
-      ["cluster_rotation", "topic", "1w"],
-      ["post_rotation", "issue", "1w"],
+      ["cluster_rotation", "visible", "3h", 5],
+      ["post_rotation", "ranked", "3h", 5],
+      ["cluster_rotation", "topic", "1w", 4],
+      ["post_rotation", "issue", "1w", 4],
     ] : []);
   });
 }

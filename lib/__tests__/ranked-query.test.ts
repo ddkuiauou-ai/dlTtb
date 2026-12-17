@@ -23,7 +23,15 @@ test("ranked candidates query no longer filters by post timestamp", () => {
 test("ranked candidates query decays by activity timestamp", () => {
   assert.match(
     queriesSource,
-    /NOW\(\)\s*-\s*z\.activity_ts/,
+    /NOW\(\)\s*-\s*s\.activity_ts/,
     "recency decay should use activity timestamp",
   );
+});
+
+test("rates retain fractions and an undefined MAD never becomes a negative floor", () => {
+  for (const metric of ["view", "comment", "like"]) {
+    assert.ok(queriesSource.includes(`60.0 * ${metric}_delta / NULLIF(`));
+    assert.ok(queriesSource.includes(`ELSE LEAST(1, GREATEST(0, d.d_${metric})) END AS z_${metric}`));
+  }
+  assert.match(queriesSource, /WHEN s.base > 0 THEN s.base \* COALESCE\(pe.depth_penalty[\s\S]*ELSE s.base END/);
 });

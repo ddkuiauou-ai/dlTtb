@@ -1,4 +1,5 @@
 import InfinitePostList from "@/components/infinite-post-list";
+import HomeIssueGrid from "@/components/home-issue-grid";
 import { Info } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import ClientRandomClamp from "@/components/client-random-clamp";
@@ -7,6 +8,7 @@ import type { Range, Post } from "@/lib/types";
 
 interface PostGridProps {
   title: string;
+  compact?: { title: string; period: string; singleColumnRows?: number };
   range?: Range; // 시간 필터
   perSiteCap?: number;                // 사이트 캡
   layout?: "list" | "grid";
@@ -37,6 +39,7 @@ interface PostGridProps {
 
 export default function PostGrid({
   title,
+  compact,
   range = "24h",
   perSiteCap = 6,
   layout = "grid",
@@ -82,11 +85,16 @@ export default function PostGrid({
     : undefined;
   // Make restoration keys distinct per section/mode/range to avoid bleed across range changes
   const storageKey = `${title} [${defaultSection}|${effectiveRange}]`;
-  console.log(`11111 [${defaultSection}|${effectiveRange}] ${title}`)
   const [, heading, rangeNote] = /^(.*) \(([^()]+)\)$/.exec(displayTitle) ?? ['', displayTitle];
-  return (
-    <div className="space-y-4">
-      <div className="space-y-1.5">
+  const compactHeading = compact ? (
+    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      <h2 className="text-[17px] leading-snug font-bold tracking-tight text-foreground">{compact.title}</h2>
+      <span className="text-xs font-medium text-muted-foreground">{compact.period}</span>
+    </div>
+  ) : null;
+  const feed = (
+    <>
+      {compactHeading ?? <div className="space-y-1.5">
         {heading && (
           <h2 className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xl font-semibold text-foreground">
             {heading}
@@ -114,13 +122,13 @@ export default function PostGrid({
                   {title.includes("지금 주목") && `${rangeLabel} 범위에 따라 랭킹이 동적으로 바뀝니다.`}
                   {title.includes("오늘의 이슈") && "유사 이슈는 하나로 묶어 대표 글만 노출합니다."}
                   {title.includes("이번주") && "1주 기준 이슈 묶음의 대표 글을 보여줍니다."}
-                  {title.includes("최신") && `무한 스크롤은 현재 선택한 범위(${rangeLabel})의 ‘최신’ 피드를 이어붙입니다. (시간순 정렬이 아닌 활동도 가중 점수 정렬)`}
+                  {title.includes("최신") && `최근 ${rangeLabel} 동안 작성된 글을 새 글부터 보여줍니다.`}
                 </p>
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
         </div>
-      </div>
+      </div>}
       {/* 샘플링 조건: 페이징 비활성 + sampleMax 지정됨 */}
       {(!enablePaging && !!sampleMax) ? (
         <ClientRandomClamp
@@ -135,7 +143,11 @@ export default function PostGrid({
           randomizeOnEachMount={!!randomizeOnEachMount}
           initialSampled={initialSampledPosts}
           initialSeed={clampSeed}
+          compact={Boolean(compact)}
+          singleColumnRows={compact?.singleColumnRows}
         />
+      ) : compact && !enablePaging && mapped.some(post => post.alternatives?.length) ? (
+        <HomeIssueGrid posts={mapped} storageKey={storageKey} />
       ) : (
         <PostListProvider postIds={mapped.map(p => p.id)}>
           <InfinitePostList
@@ -150,9 +162,16 @@ export default function PostGrid({
             threeColAt={threeColAt}
             readFilter={readFilter}
             excludedPostIds={excludedPostIds}
+            compact={Boolean(compact)}
           />
         </PostListProvider>
       )}
-    </div>
+    </>
   );
+
+  return compact ? (
+    <section aria-label={compact.title} className="@container/feed min-w-0 flex-1 space-y-1.5 has-[[data-empty-compact-section]]:hidden">
+      {feed}
+    </section>
+  ) : <div className="space-y-4">{feed}</div>;
 }
