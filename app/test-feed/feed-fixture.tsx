@@ -5,7 +5,6 @@ import type { CommunityItem } from '@/components/community-presence-selector';
 import InfinitePostList from '@/components/infinite-post-list';
 import PostGrid from '@/components/post-grid';
 import { PostListProvider } from '@/context/post-list-context';
-import { usePostCache } from '@/context/post-cache-context';
 import { PostCard } from '@/components/post-card';
 import { useModal } from '@/context/modal-context';
 import { markNavigateToPost } from '@/lib/restore-session';
@@ -90,12 +89,9 @@ export default function FeedFixture({ scenario, topHeight, mixed, legacy, column
 }
 
 function NaturalReference({ scenario, columns, layout }: { scenario: string; columns: string; layout: 'list' | 'grid' }) {
-  const { replacePostsForSection } = usePostCache();
   const root = useRef<HTMLDivElement>(null);
   const [cols, setCols] = useState(1);
   const posts = makeFixturePosts(scenario);
-  const key = `fixture-reference-${scenario}`;
-  useEffect(() => { replacePostsForSection(key, makeFixturePosts(scenario)); }, [key, scenario, replacePostsForSection]);
   useEffect(() => {
     const element = root.current;
     if (!element) return;
@@ -109,7 +105,7 @@ function NaturalReference({ scenario, columns, layout }: { scenario: string; col
   return <div ref={root} data-testid="reference" aria-hidden="true" style={{ position: 'absolute', left: -20000, top: 0, width: 'min(1200px, 100%)', display: 'grid', columnGap: 16, rowGap: 16, gridTemplateColumns: `repeat(${cols}, minmax(0,1fr))` }}>
     <PostListProvider postIds={posts.map(post => post.id)}>{posts.map((post, index) => <div key={post.id} data-reference-id={post.id} data-page-start={index % 40 === 0 ? 'true' : 'false'}>
       {index % 40 === 0 && <div style={{ height: 1 }} />}
-      <PostCard postId={post.id} layout={layout} sectionKey={key} />
+      <PostCard post={post} layout={layout} />
     </div>)}</PostListProvider>
   </div>;
 }

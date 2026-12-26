@@ -60,6 +60,13 @@
 - 준운영 버전의 관련 글과 대체 후보에도 버전의 `post_ids` 범위를 적용한다. 이슈의 기존 순위와 빌드 노출 기록 기준을 유지한다. 사용자별 커뮤니티 선택은 브라우저에서 적용한다.
 - 관련 글이 늘 때는 실제 초기 HTML/RSC 전송량과 조회·빌드 시간을 각각 확인한다. 개발 홈의 노출 이력 조회는 읽기 전용이다.
 
+## 목록 사진
+
+- 홈 첫 목록, [개발 미리보기](../../lib/preview-feed.ts), [후속 JSON](../../scripts/build-main-json.ts)은 [hydratePosts](../../lib/queries.ts)와 [대표 사진 매핑](../../lib/post-thumbnail-data.ts)을 공유한다. 첨부 주소와 너비·높이·바이트·형식·애니메이션 여부는 같은 `post_images` 행에서 가져온다.
+- `posts.list_thumbnail_url`과 `list_thumbnail_metadata`는 공식 목록 사진 전용이다. [출처별 규칙](../../lib/list-thumbnail.ts)에 맞는 주소와 해당 사진의 측정값만 `thumbnailMeta.list*`에 공개한다. 개드립은 수집한 `?t=`까지 보존한다. 글 시각으로 조립하거나 서명 주소의 만료값을 고쳐 쓰지 않는다. 수집기 진단 필드는 공개하지 않는다.
+- 첨부가 있고 측정값이 없으면 `thumbnailMeta: {}`를 유지한다. 구형 응답처럼 필드를 생략하면 자동 로딩 정책이 달라진다. [사진 조회 시험](../../lib/__tests__/post-thumbnail-data.test.ts)과 [목록 정책 시험](../../lib/__tests__/list-thumbnail.test.ts)으로 두 경우를 구분한다.
+- [같은 이슈의 사진](../../lib/issue-cover.ts)은 제목과 비율, 단일 첨부 여부와 OCR 일치가 확인된 경우에만 대체한다. 커뮤니티 선택에서 빠진 출처는 제외하고 대표 글의 ID·원문·상세는 유지한다.
+
 ## 게시와 확인
 
 - [홈 생성기](../../scripts/build-main-json.ts)는 `24h/fresh`만 만든다.

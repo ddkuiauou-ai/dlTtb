@@ -30,8 +30,8 @@ export async function previewFeed(key: string, section: string, range: Range, pa
   const ids = fresh ? await uniqueLatestIds(row.ids,
     top.flatMap(c => [c.post_id, ...(c.source_posts ?? [])]),
     top.flatMap(c => c.cluster_id ? [c.cluster_id] : [])) : row.ids;
-  // Classification can finish after a window is saved.
-  const generatedAt = createHash("sha256").update(JSON.stringify([row.home_key, ids])).digest("hex");
+  // A browser can have an older, URL-only page for this very same window and ID list.
+  const generatedAt = createHash("sha256").update(JSON.stringify(["thumbnail-meta-v2", row.home_key, ids])).digest("hex");
   const pages = Math.ceil(ids.length / pageSize);
   const posts = page === null ? [] : await hydratePosts(ids.slice((page - 1) * pageSize, page * pageSize));
   return { generatedAt, pageSize, pages, lastPage: Math.max(1, pages), hasMore: pages > 1, posts };

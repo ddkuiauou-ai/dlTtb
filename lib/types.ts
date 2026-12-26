@@ -6,6 +6,24 @@ export type HomeIssueMember = {
   url: string | null;
 };
 
+export const LIST_IMAGE_BYTE_LIMIT = 1_000_000;
+export const LIST_IMAGE_PIXEL_LIMIT = 8_000_000;
+
+// Original and publisher-provided list images can have different formats and sizes.
+export type ThumbnailMeta = {
+  width?: number;
+  height?: number;
+  bytes?: number;
+  mime?: string;
+  animated?: boolean;
+  listUrl?: string;
+  listWidth?: number;
+  listHeight?: number;
+  listBytes?: number;
+  listMime?: string;
+  listAnimated?: boolean;
+};
+
 export type Post = {
   id: string;
   url: string;
@@ -20,6 +38,7 @@ export type Post = {
   timestamp: string;
   timeAgo: string;
   thumbnail?: string | null;
+  thumbnailMeta?: ThumbnailMeta;
   content?: string | null;
   embed?: { type: "youtube" | "x" | "mp4"; url: string };
   hasYouTube?: boolean;
@@ -30,6 +49,8 @@ export type Post = {
   clusterId?: string | null;
   clusterSize?: number | null;
   issueMembers?: HomeIssueMember[];
+  /** Eligible related post with a lighter copy of this issue's photo. */
+  issueCoverId?: string;
   alternatives?: Post[];
   readerAvailable?: boolean;
   home?: {

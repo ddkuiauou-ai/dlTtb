@@ -19,5 +19,5 @@ export default defineConfig([
       "react-hooks/static-components": "warn",
     },
   },
-  globalIgnores([".next/**", ".open-next/**", ".wrangler/**", ".kilo/**", "out/**", "next-env.d.ts", "cloudflare-env.d.ts"]),
+  globalIgnores([".next/**", ".open-next/**", ".wrangler/**", ".kilo/**", "out/**", "playwright-report/**", "test-results/**", "next-env.d.ts", "cloudflare-env.d.ts"]),
 ]);

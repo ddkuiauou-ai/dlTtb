@@ -29,7 +29,7 @@
 | --- | --- | --- |
 | [GEMINI.md](../GEMINI.md) | 웹 프로젝트 개요와 개발 관례 | 배포·빌드 경로를 실제 설정으로 다시 확인한다. |
 | [doc/spec.md](spec.md) | 초기 페이지네이션·선정 기준 설계 | 예시 API·Pages Router 설명을 실제 App Router 구조와 구분한다. |
-| [doc/ui.md](ui.md) | 무한 스크롤 설계 및 가상화 설명 | 예시 훅, 라이브러리, 버퍼 상수를 실제 컴포넌트와 대조한다. |
+| [UI 규칙](agent-rules/ui.md#무한-스크롤과-썸네일) | 무한 스크롤과 복귀 | 초기 설계 예시는 현행 규칙으로 통합했다. |
 | [doc/service.md](service.md) | 초기 Cloudflare 배포 가이드 | 워크플로우 예시를 현재 CI로 간주하지 않는다. |
 | [doc/IS_ROADMAP.md](IS_ROADMAP.md) | 2025년 랭킹·클러스터·큐레이션 설계 기록 | 구현 완료 여부와 자산 이름, 기간·공식을 다시 확인한다. |
 | [DEPLOYMENT.md](../DEPLOYMENT.md) | Pages/R2 분리 배포 의도와 설정 안내 | 실제 업로드 대상, Secrets 이름, R2 읽기 경로를 대조한다. |
@@ -55,8 +55,7 @@
 | 랭킹 정규화·감쇠 | 로드맵은 중앙값/표준편차와 게시글 나이 감쇠를 설명한다. | 같은 함수는 5–95% 절삭, MAD 기반 정규화, 활동 시각 `activity_ts` 감쇠를 사용한다. |
 | 예전 분석 자산 | 로드맵은 `post_keywords_asset`·`post_categorize_asset`와 룰·TF-IDF 기반 처리를 제시한다. | [IS 자산 등록부](../../dag/dag/definitions.py)의 `all_is_assets`와 관련 모듈에는 해당 이름을 찾지 못했다. 현재 최종 분류·키워드는 `fusion_worker_asset` 경로를 확인한다. |
 | 상세글 범위 | JSON 상세 제공과 직접 상세 페이지의 범위가 문서에서 구분되지 않는다. | [PostPage 및 generateStaticParams](<../app/(feed)/posts/[id]/page.tsx>)는 100개 ID를 생성하며 `dynamicParams=false`이다. 모달은 별도 JSON을 읽는다. |
-| 무한 스크롤 훅 | `doc/ui.md`는 SWR/React Query 기반 `useInfinitePosts` 예시를 제공한다. | [InfinitePostList](../components/infinite-post-list.tsx)는 자체 fetch, [IndexedDB 캐시](../lib/idb-cache.ts), `@tanstack/react-virtual`을 사용한다. |
-| 가상화 버퍼 | `doc/ui.md`는 0.5 viewport 버퍼와 1.5배 선행 로딩을 설명한다. | `deriveVirtualBufferSizing` 관련 상수는 `HALF_VIEWPORT_BUFFER_RATIO=0.3`, `LOAD_AHEAD_VIEWPORT_MULTIPLIER=1.0`이다. |
+| 무한 스크롤 | 초기 설계 예시의 훅과 고정 버퍼 비율은 폐기했다. | [목록](../components/infinite-post-list.tsx)에서 행 가상화와 페이지 요청 시점을 따로 계산한다. |
 | CI 알림·디버그 | `doc/service.md`는 Slack 알림, `DEPLOYMENT.md`는 R2 디버그 워크플로우를 설명한다. | 작성일 `.github/workflows/`에서는 `build-contents.yml`만 확인했다. 외부 구성의 존재 여부는 별도 확인한다. |
 
 ### 실제 데이터 제공 경로
@@ -77,7 +76,7 @@
 | 진입점 | 확인한 실행 범위 | 차이와 확인 기준 |
 | --- | --- | --- |
 | [package.json](../package.json)의 `build:data` | 검색 → 홈 → 카테고리 → 키워드 → 상세 JSON | 별도 `build-allposts-json.ts` 호출이 없고 카테고리에 `it`·`sports`·`game`이 빠져 있다. |
-| [build-parallel.sh](../build-parallel.sh) | 단일 작업, 홈 조합, 17개 카테고리, 전체 목록을 병렬 실행 | 홈은 여러 조합을 호출하지만 실제 생성 함수의 게이트를 확인해야 한다. 동시 실행·실패 전달도 검증 대상이다. |
+| [build-parallel.sh](../build-parallel.sh) | 단일 작업, 홈 후속 목록, 17개 카테고리, 전체 목록을 병렬 실행 | 홈 후속 목록은 `24h/fresh`만 한 번 호출한다. 동시 실행·실패 전달도 검증 대상이다. |
 | [CI](../.github/workflows/build-contents.yml) | 단일 작업 3개, 홈 `24h/fresh`, 카테고리별 4개 기간, 전체 목록별 4개 기간 | 현재 서비스 경로와 가장 가까운 작업 집합이지만 배포 성공 여부는 확인하지 않았다. |
 | [build-main-json.ts](../scripts/build-main-json.ts)의 `main` | `24h/fresh`만 생성 | 다른 홈 기간·섹션은 건너뛰므로 예전 전체 조합 설명을 그대로 사용하면 안 된다. |
 | [build-keyword-json.ts](../scripts/build-keyword-json.ts)의 `main` | 상위 50개 키워드, 기본 `1w` 기간 | 임의 기업 키워드를 지속 감시하는 기능과 다르며, 기간 추가 여부는 인자·소비 코드와 맞춰야 한다. |
@@ -151,7 +150,7 @@ AdSense, 결제, 구독 연동도 웹 코드에서 확인하지 못했으며, �
 | 2 | `DEPLOYMENT.md`, `doc/service.md` | 확정한 어댑터·아티팩트·Secrets 이름·Pages/R2 대상과 검증된 배포 절차를 하나로 정리한다. |
 | 3 | `DB_SETUP.md`, `NEON_SETUP.md`, `POSTGREST_SETUP.md` | 실제 DB 드라이버를 기본 경로로 명시하고, 미채택 대안은 전환 가이드로 표시한다. |
 | 4 | `dag/docs/is.md`, `dag/README.md`의 IS 부분 | 현재 등록부·자산 조건·티어·경로·사이트 목록을 맞추고 운영 수치에는 확인 시점과 근거를 붙인다. |
-| 5 | `doc/spec.md`, `doc/ui.md` | 초기 페이지·JSON·모달·직접 URL·검색의 실제 경로, 가상화 상수, 캐시 갱신 동작을 반영한다. |
+| 5 | `doc/spec.md` | 초기 페이지·JSON·모달·직접 URL·검색의 실제 경로와 캐시 갱신 동작을 반영한다. |
 | 6 | `doc/IS_ROADMAP.md` | 당시 설계 기록을 보존하면서 완료·폐기·변경·미구현 상태를 표시하고 현행 문서로 연결한다. |
 | 7 | 별도 공통 기술·기업용 제품 설계 문서 | 공통 데이터 계약과 품질 지표를 정의하고, 감지·알림·대응 계층의 계획과 구현을 구분한다. |
 | 8 | 이 문서 | 해결된 차이에 검증 근거를 붙이고, 남은 차이·운영 미확인 항목을 갱신한다. |

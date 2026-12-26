@@ -5,6 +5,7 @@ import type { MutableRefObject } from 'react';
 import {
   correctFeedViewportAnchor,
   feedDocumentOffset,
+  feedStickyHeaders,
   readFeedViewportAnchor,
 } from '@/lib/virtual-feed-geometry';
 import type { FeedViewportAnchor } from '@/lib/virtual-feed-geometry';
@@ -21,10 +22,11 @@ export function useFeedScrollMargin(
   const positionRef = useRef(position);
   const anchorRef = useRef<FeedViewportAnchor | null>(null);
   const userIntentRef = useRef(0);
+  const headersRef = useRef<ReturnType<typeof feedStickyHeaders> | null>(null);
 
   const captureAnchor = useCallback(() => {
     if (!restoringRef.current && !layoutAnchoringRef.current && rootRef.current) {
-      anchorRef.current = readFeedViewportAnchor(rootRef.current);
+      anchorRef.current = readFeedViewportAnchor(rootRef.current, headersRef.current ??= feedStickyHeaders());
     }
   }, [layoutAnchoringRef, restoringRef, rootRef]);
 
@@ -35,14 +37,20 @@ export function useFeedScrollMargin(
     let alive = true;
     let measureFrame = 0;
     let anchorFrame = 0;
-    let observer: ResizeObserver | null = null;
-    const mutation = new MutationObserver(() => {
-      observeLayout();
+    const observer = new ResizeObserver(scheduleMeasure);
+    const mutation = new MutationObserver(records => {
+      // An upper section can replace the sticky header. Only rediscover the
+      // nodes when the layout changes, not on every wheel frame.
+      headersRef.current = null;
+      // Only changes to an ancestor's children can replace a watched sibling.
+      if (records.some(record => record.type === 'childList' && record.target.contains(root))) {
+        observeLayout();
+      }
       scheduleMeasure();
     });
 
     const scheduleAnchor = () => {
-      if (anchorFrame) cancelAnimationFrame(anchorFrame);
+      if (anchorFrame) return;
       anchorFrame = requestAnimationFrame(() => {
         anchorFrame = 0;
         captureAnchor();
@@ -76,9 +84,8 @@ export function useFeedScrollMargin(
     }
 
     function observeLayout() {
-      observer?.disconnect();
+      observer.disconnect();
       mutation.disconnect();
-      observer = new ResizeObserver(scheduleMeasure);
       observer.observe(root);
       for (let element: Element | null = root; element?.parentElement; element = element.parentElement) {
         const parent = element.parentElement;
@@ -91,6 +98,12 @@ export function useFeedScrollMargin(
         if (parent === document.body) break;
       }
     }
+
+    const onLoad = (event: Event) => {
+      // Row media cannot move the feed's start. ResizeObserver tracks size changes.
+      if (event.target instanceof Node && root.contains(event.target)) return;
+      scheduleMeasure();
+    };
 
     const onUserIntent = (event: Event) => {
       if (event instanceof KeyboardEvent && !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) return;
@@ -106,11 +119,12 @@ export function useFeedScrollMargin(
     window.addEventListener('pointerdown', onUserIntent, { passive: true, capture: true });
     window.addEventListener('mousedown', onUserIntent, { passive: true, capture: true });
     window.addEventListener('keydown', onUserIntent);
-    document.addEventListener('load', scheduleMeasure, true);
+    document.addEventListener('load', onLoad, true);
     document.fonts?.addEventListener('loadingdone', scheduleMeasure);
     return () => {
       alive = false;
-      observer?.disconnect();
+      headersRef.current = null;
+      observer.disconnect();
       mutation.disconnect();
       if (measureFrame) cancelAnimationFrame(measureFrame);
       if (anchorFrame) cancelAnimationFrame(anchorFrame);
@@ -121,7 +135,7 @@ export function useFeedScrollMargin(
       window.removeEventListener('pointerdown', onUserIntent, true);
       window.removeEventListener('mousedown', onUserIntent, true);
       window.removeEventListener('keydown', onUserIntent);
-      document.removeEventListener('load', scheduleMeasure, true);
+      document.removeEventListener('load', onLoad, true);
       document.fonts?.removeEventListener('loadingdone', scheduleMeasure);
     };
   }, [captureAnchor, layoutAnchoringRef, mode, pendingScrollRef, restoringRef, rootRef]);

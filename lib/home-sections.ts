@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "./db";
 import { readability } from "./home-issues";
+import { findIssueCovers } from "./issue-cover";
 import { getHomeReaderHref, getHomeReaderHttpUrl } from "./home-reader";
 import { getClusterTopPosts, getHomeIssueMembers, getMainPagePosts, hydratePosts, recordHomeRotation } from "./queries";
 import type { HomeIssueMember, Post } from "./types";
@@ -206,5 +207,13 @@ async function addIssueMembers(feed: Feed, previewIds?: ReadonlySet<string>): Pr
     return { ...post, issueMembers: [...members.values()], ...(alternatives.length ? { alternatives } : {}) };
   }
 
-  return { ...feed, today: feed.today.map(attach), week: feed.week.map(attach) };
+  const today = feed.today.map(attach);
+  const week = feed.week.map(attach);
+  const cards = [...today, ...week];
+  const covers = await findIssueCovers(cards);
+  for (const card of cards) {
+    const cover = covers.get(card.id);
+    if (cover) card.issueCoverId = cover;
+  }
+  return { ...feed, today, week };
 }

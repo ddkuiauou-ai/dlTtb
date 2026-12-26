@@ -134,7 +134,6 @@ test('another tab updates read styling, unread filtering and recent posts, inclu
   await expect(recent.getByRole('heading', { name: '최근 읽은 글' })).toHaveCount(1);
   await expect(recent.locator('li')).toHaveText([posts[1].title, posts[0].title]);
   await assertReadMetrics(page, 2);
-  await test.info().attach('cross-tab-read-styling', { body: await page.screenshot(), contentType: 'image/png' });
 
   await page.getByRole('button', { name: '읽음 필터 전환', exact: true }).click();
   await expect(card(page, posts[0].id)).toHaveCount(0);
@@ -159,10 +158,6 @@ test('another tab updates read styling, unread filtering and recent posts, inclu
   await expect(unreadTitle).toHaveCSS('color', unreadColor);
   await expect(recent.getByRole('heading', { name: '최근 읽은 글' })).toHaveCount(0);
   await assertReadMetrics(page, 0);
-  await test.info().attach('cross-tab-feed-metrics', {
-    body: JSON.stringify(await page.evaluate(() => window.__READ_STATUS_METRICS__), null, 2),
-    contentType: 'application/json',
-  });
 });
 
 test('a late previous modal request cannot replace the current post or mark unseen content', async ({ page }) => {

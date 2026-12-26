@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 
 import Link from "next/link";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { usePreferOriginal } from "@/context/home-post-links";
 import { useCommunitySelection } from "@/lib/communityFilter";
 import { getCommunityIconUrl, getCommunityName } from "@/lib/community-sites";
 import { getHomeReaderHref, getHomeReaderHttpUrl, getHomeReaderPath } from "@/lib/home-reader";
@@ -20,6 +21,7 @@ export function RelatedIssuePosts({ post, count, hasInitialReaction, onNavigate 
   onNavigate: (event: MouseEvent<HTMLAnchorElement>, post: RelatedPost, reader: boolean, anchor: HTMLElement | null) => void;
 }) {
   const selection = useCommunitySelection();
+  const preferOriginal = usePreferOriginal();
   const [mode, setMode] = useState<"hover" | "selected" | null>(null);
   const [detail, setDetail] = useState<HomeReaderRelatedPost[] | "error" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -134,8 +136,10 @@ export function RelatedIssuePosts({ post, count, hasInitialReaction, onNavigate 
         {open && (visible.length > 0 ? (
           <ul className="divide-y divide-border">
             {visible.map(item => {
-              const readerHref = item.source ? getHomeReaderHref(item.source) : getHomeReaderPath(item.id);
-              const href = readerHref ?? getHomeReaderHttpUrl(item.originalUrl);
+              const original = getHomeReaderHttpUrl(item.originalUrl);
+              const readerHref = preferOriginal && original ? null
+                : item.source ? getHomeReaderHref(item.source) : getHomeReaderPath(item.id);
+              const href = readerHref ?? original;
               const communityName = getCommunityName(item.site, item.siteName);
               const iconUrl = getCommunityIconUrl(item.site);
               const row = (

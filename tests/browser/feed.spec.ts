@@ -2,49 +2,19 @@ import { expect, test, type Page } from 'playwright/test';
 import { FIXTURE_GENERATED_AT, FIXTURE_PAGE_SIZE, makeFixturePosts } from '../../lib/testing/feed-fixture';
 
 const pageErrors = new WeakMap<Page, string[]>();
-const coarseLogs = new WeakMap<Page, unknown[][]>();
-test.beforeEach(async ({ page, context, browser }) => {
+test.beforeEach(async ({ page, browser }) => {
   test.info().annotations.push({ type: 'browser-version', description: browser.version() });
   const errors: string[] = [];
   pageErrors.set(page, errors);
-  const logs: unknown[][] = [];
-  coarseLogs.set(page, logs);
-  page.on('console', message => {
-    if (!message.text().includes('scroll:coarse')) return;
-    void Promise.all(message.args().map(argument => argument.jsonValue())).then(args => { logs.push(args); console.log('Fixture coarse jump:', ...args); }).catch(() => {});
-  });
-  page.on('pageerror', error => { errors.push(error.message); console.error(`Fixture browser error: ${error.message}`); });
-  if (process.env.FEED_TEST_PARSE_DIAGNOSTIC) {
-    const cdp = await context.newCDPSession(page);
-    cdp.on('Debugger.scriptFailedToParse', async event => {
-      try {
-        const source = await cdp.send('Debugger.getScriptSource', { scriptId: event.scriptId });
-        await test.info().attach('failed-browser-script', { body: source.scriptSource, contentType: 'text/javascript' });
-        console.error('Fixture parse failure:', event.url, 'source length', source.scriptSource.length);
-      } catch { /* The page may have closed before the diagnostic callback. */ }
-    });
-    page.on('pageerror', () => {
-      void cdp.send('Debugger.enable').catch(() => {});
-      void page.evaluate(() => Array.from(document.scripts).filter(script => !script.src && script.type !== 'application/json').flatMap(script => {
-        try { new Function(script.textContent ?? ''); return []; }
-        catch (error) { return [{ id: script.id, error: String(error), source: script.textContent ?? '' }]; }
-      })).then(async scripts => {
-        for (const script of scripts) {
-          await test.info().attach('invalid-inline-script', { body: script.source, contentType: 'text/javascript' });
-          console.error('Invalid fixture inline script:', script.id, script.error, 'source length', script.source.length);
-        }
-      }).catch(() => {});
-    });
-  }
+  page.on('pageerror', error => errors.push(error.message));
 });
 
-test.afterEach(async ({ page }) => {
-  if (coarseLogs.get(page)?.length) await test.info().attach('coarse-jump-measurements', { body: JSON.stringify(coarseLogs.get(page), null, 2), contentType: 'application/json' });
-  const root = page.locator('[data-virtual-feed]');
-  if (await root.count()) {
-    try { await test.info().attach('final-coordinate-state', { body: JSON.stringify(await inspect(page), null, 2), contentType: 'application/json' }); } catch { /* A failed navigation can leave an incomplete document. */ }
+test.afterEach(async ({ page }, info) => {
+  const errors = pageErrors.get(page) ?? [];
+  if (info.status !== info.expectedStatus || errors.length) {
+    try { await info.attach('final-coordinate-state', { body: JSON.stringify(await inspect(page), null, 2), contentType: 'application/json' }); } catch { /* A failed navigation can leave an incomplete document. */ }
   }
-  expect(pageErrors.get(page) ?? [], 'uncaught browser exceptions').toEqual([]);
+  expect(errors, 'uncaught browser exceptions').toEqual([]);
 });
 
 async function settle(page: Page) {
@@ -100,6 +70,7 @@ async function assertCoverage(page: Page) {
   expect(Math.abs(state.offset - state.margin)).toBeLessThanOrEqual(1);
   expect(Math.max(...state.assignedRowPositionErrors.map(row => row.error), 0)).toBeLessThanOrEqual(1);
   expect(new Set(state.ids).size).toBe(state.ids.length);
+  await expect(page.locator('[data-virtual-feed] .post-anchor [id^="post-"]')).toHaveCount(0);
   return state;
 }
 
@@ -120,8 +91,6 @@ test('explicit margin 0 remains a failing positive-offset control', async ({ pag
 
 for (const width of [390, 820, 1440]) {
   test(`correct coordinates and visible rows at width ${width}`, async ({ page }) => {
-    const errors: string[] = [];
-    page.on('pageerror', error => errors.push(error.message));
     await page.setViewportSize({ width, height: 983 });
     await page.goto('/test-feed?top=629&columns=3', { waitUntil: 'networkidle' });
     for (const y of [0, 492, 679, 900, 1200, 1500]) {
@@ -131,24 +100,19 @@ for (const width of [390, 820, 1440]) {
     const state = await inspect(page);
     expect(state.cols).toBe(width < 768 ? 1 : width < 1024 ? 2 : 3);
     expect(Math.max(...state.positionErrors.map(item => item.error), 0)).toBeLessThanOrEqual(1);
-    expect(errors).toEqual([]);
     await expect(page.locator('[data-nextjs-dialog]')).toHaveCount(0);
-    await test.info().attach('coordinate-measurements', { body: JSON.stringify(state, null, 2), contentType: 'application/json' });
   });
 }
 
 test('initial empty, short, and tall upper sections retain every visible feed ID', async ({ page }) => {
-  const measurements = [];
   for (const top of [0, 180, 3000]) {
     await page.goto(`/test-feed?top=${top}`, { waitUntil: 'domcontentloaded' });
     for (const relative of [0, 50, 492, 1000]) {
       await page.evaluate(y => window.scrollTo(0, y), top + relative);
       const state = await assertCoverage(page);
       expect(Math.max(...state.positionErrors.map(item => item.error), 0)).toBeLessThanOrEqual(1);
-      measurements.push({ top, relative, ...state });
     }
   }
-  await test.info().attach('upper-offset-measurements', { body: JSON.stringify(measurements, null, 2), contentType: 'application/json' });
 });
 
 test('late upper height changes preserve the reader while top readers stay at top', async ({ page }) => {
@@ -241,18 +205,24 @@ test('mixed measured rows remain positioned after append and return to the start
   }
 });
 
-test('direct page 3 access loads the target and recycled sentinels update the URL', async ({ page }) => {
+test('direct page 3 access and jumps across page boundaries keep the URL in sync', async ({ page }) => {
   await page.goto('/test-feed?top=629&page=3', { waitUntil: 'networkidle' });
   await settle(page);
   await expect.poll(async () => (await inspect(page)).loaded.length).toBe(120);
   await expect(page.locator('[data-virtual-feed] .post-anchor[id="post-fixture-normal-081"]')).toBeVisible();
   await expect.poll(() => page.evaluate(() => new URL(location.href).searchParams.get('page'))).toBe('3');
+  // A fast wheel or scrollbar jump can skip the first row of page 2 entirely.
+  await page.locator('[data-virtual-feed]').evaluate(root => {
+    window.scrollTo(0, root.getBoundingClientRect().top + scrollY + 30 * (102 + 16));
+  });
+  await assertCoverage(page);
+  await expect.poll(() => page.evaluate(() => new URL(location.href).searchParams.get('page'))).toBe('2');
+  expect(new URL(page.url()).searchParams.get('top')).toBe('629');
   await page.evaluate(() => window.scrollTo(0, 629));
   await assertCoverage(page);
   await expect.poll(() => page.evaluate(() => new URL(location.href).searchParams.get('page'))).toBeNull();
   for (let step = 0; step < 8; step++) { await page.evaluate(() => window.scrollBy(0, 350)); await settle(page); }
-  // A virtualized item may have left the DOM. Use the independent fixed-height
-  // coordinates to bring page 2's first sentinel back into the observed band.
+  // Land with the first row of page 2 at the reading line.
   await page.evaluate(() => {
     const root = document.querySelector('[data-virtual-feed]')!;
     const offset = root.getBoundingClientRect().top + scrollY;
@@ -309,11 +279,6 @@ test('detail restoration chooses the active feed card when an upper section has 
   await expect.poll(() => target.evaluate(el => Math.abs(el.getBoundingClientRect().top - (Math.round(innerHeight * 0.12) + 8)))).toBeLessThanOrEqual(2);
   expect(await page.evaluate(() => sessionStorage.getItem('returnFromPost-fixture-normal-false-2/latest'))).toBeNull();
   await assertCoverage(page);
-  await test.info().attach('duplicate-id-scope-measurements', { body: JSON.stringify(await page.evaluate(() => {
-    const target = document.querySelector('[data-virtual-feed] .post-anchor[id="post-fixture-normal-063"]')!;
-    const upper = document.querySelector('[data-duplicate-upper]')!;
-    return { activeFeedTop: target.getBoundingClientRect().top, upperCopyTop: upper.getBoundingClientRect().top, expectedAlignment: Math.round(innerHeight * 0.12) + 8, documentLookupChoosesUpper: document.getElementById('post-fixture-normal-063') === upper, sourceLookupScope: 'active feed root' };
-  }), null, 2), contentType: 'application/json' });
 });
 
 test('width and column changes preserve the same reading anchor', async ({ page }) => {
@@ -455,6 +420,12 @@ for (const exhausted of [false, true]) {
     } else {
       await expect(feed.locator(`.post-anchor[id="post-${tail[0].id}"]`)).toBeInViewport();
       expect(await page.evaluate(() => window.__FEED_NAV__?.get('/api/test-feed/normal')?.getIds())).toEqual(tail.map(post => post.id));
+      // The first visible results are on page 4, but the reader is still in
+      // the upper sections. Only record page 4 after entering the feed.
+      await page.evaluate(() => window.scrollTo(0, 720));
+      await expect.poll(() => new URL(page.url()).searchParams.get('page')).toBe('4');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await expect.poll(() => new URL(page.url()).searchParams.get('page')).toBeNull();
     }
     await expect.poll(() => page.evaluate(() => window.__FEED_NAV__?.get('/api/test-feed/normal')?.hasMore())).toBe(false);
   });
@@ -653,6 +624,41 @@ for (const malformed of ['non-array posts', 'a missing post ID']) {
     expect(healthyRequests).toBe(1);
   });
 }
+
+test('a completed prefetch renders once before the following page arrives without IndexedDB', async ({ page }) => {
+  const base = '/api/test-feed/normal';
+  let pageTwoRequests = 0;
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  await page.addInitScript(() => {
+    Object.defineProperty(indexedDB, 'open', { value: () => { throw new DOMException('Fixture storage denial', 'SecurityError'); } });
+  });
+  page.on('request', request => {
+    if (request.url().endsWith(`${base}/page-2.json`)) pageTwoRequests++;
+  });
+  await page.route(`**${base}/page-3.json`, async route => {
+    await delayed;
+    await route.continue();
+  });
+
+  try {
+    await page.goto('/test-feed?top=3000', { waitUntil: 'networkidle' });
+    await settle(page);
+    expect(pageTwoRequests).toBe(1);
+    const readIds = () => page.evaluate(key => window.__FEED_NAV__?.get(key)?.getIds(), base);
+    const ids = makeFixturePosts('normal').map(post => post.id);
+    expect(await readIds()).toEqual(ids.slice(0, FIXTURE_PAGE_SIZE));
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect.poll(readIds).toEqual(ids.slice(0, FIXTURE_PAGE_SIZE * 2));
+    expect(pageTwoRequests).toBe(1);
+    await page.mouse.wheel(0, 500);
+    await expect(page.locator(`[data-virtual-feed] .post-anchor[id="post-${ids[FIXTURE_PAGE_SIZE]}"]`)).toBeInViewport();
+    release();
+    await expect.poll(readIds).toEqual(ids);
+  } finally {
+    release();
+  }
+});
 
 test('foreground loading shares the in-flight prefetch for the same page and generation', async ({ page }) => {
   const base = '/api/test-feed/normal';

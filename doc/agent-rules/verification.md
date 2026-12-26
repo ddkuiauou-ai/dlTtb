@@ -15,6 +15,7 @@
   `bun run test:browser`에서 [목록](../../tests/browser/feed.spec.ts), [읽음](../../tests/browser/read-status.spec.ts),
   [모봄 상호작용](../../tests/browser/mobom.spec.ts) 중 영향받은 시나리오를 선택한다. 실제 화면도 [UI 규칙](ui.md)으로 확인한다.
   Chromium 모바일 폭은 에뮬레이션이다. 실기기·Safari·실제 로그인 검증은 별도다.
+- 무한 스크롤은 [회귀 시험과 실제 홈 측정](../../tests/browser/README.md)을 구분한다. 결과를 확인한 뒤 이번 실행에서 생성한 `test-results/`, `playwright-report/`와 일회성 추적 파일을 정리한다. 공유할 실패 근거는 필요한 범위만 보존한다.
 
 ## DB와 생성물
 

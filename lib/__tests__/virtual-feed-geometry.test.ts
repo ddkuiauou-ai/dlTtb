@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Virtualizer, windowScroll } from '@tanstack/react-virtual';
-import { correctFeedViewportAnchor, feedDocumentOffset, virtualRowOffset } from '../virtual-feed-geometry';
+import { correctFeedViewportAnchor, feedDocumentOffset, readFeedViewportAnchor } from '../virtual-feed-geometry';
 
 function model(heights: number[], margin: number, viewport: number, overscan = 3) {
   let onOffset: ((offset: number, scrolling: boolean) => void) | undefined;
@@ -42,7 +42,50 @@ test('document position is independent of current window scroll, including fract
   assert.equal(feedDocumentOffset(Number.NaN, 0), 0);
 });
 
-test('paired document margin and local row placement cover all visible rows across layouts', () => {
+test('anchor capture compares the clipped row with the next row and stops before lower cards', () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  let headerBottom = 60;
+  const measured: string[] = [];
+  const card = (id: string, top: number) => ({
+    id,
+    getBoundingClientRect() {
+      measured.push(id);
+      return { top, bottom: top + 80 };
+    },
+  });
+  const root = {
+    getBoundingClientRect: () => ({ top: -800, bottom: 900 }),
+    getElementsByClassName: () => [
+      card('pinned', -800), card('left', 10), card('right', 10),
+      card('next-left', 90), card('next-right', 90), card('below', 170),
+    ],
+  } as unknown as HTMLElement;
+  try {
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: { scrollY: 800, innerHeight: 640 } });
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+      querySelectorAll: () => [{ getBoundingClientRect: () => ({ top: 0, bottom: headerBottom }) }],
+    } });
+    assert.deepEqual(readFeedViewportAnchor(root), { id: 'next-left', top: 90 });
+    assert.ok(!measured.includes('below'));
+    headerBottom = 50;
+    assert.deepEqual(readFeedViewportAnchor(root), { id: 'left', top: 10 });
+    const buffered = Array.from({ length: 80 }, (_, i) => card(String(i), (Math.floor(i / 2) - 20) * 80 + 10));
+    const feed = { ...root, getElementsByClassName: () => buffered } as unknown as HTMLElement;
+    measured.length = 0;
+    assert.deepEqual(readFeedViewportAnchor(feed), { id: '40', top: 10 });
+    assert.ok(measured.length < 12, 'skip both columns of the overscan rows');
+    headerBottom = 90;
+    assert.deepEqual(readFeedViewportAnchor(feed), { id: '42', top: 90 });
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+});
+
+test('virtual row starts match document coordinates across layouts', () => {
   let cases = 0;
   for (const margin of [0, 180, 629, 3000]) for (const viewport of [360, 720, 983]) {
     for (const cols of [1, 2, 3]) for (const posts of [0, 1, 2, 3, 17, 59, 122]) {
@@ -58,7 +101,7 @@ test('paired document margin and local row placement cover all visible rows acro
           for (const expected of expectedRows(heights, margin, offset, viewport)) {
             const row = byIndex.get(expected.index);
             assert.ok(row, `missing ${expected.index} at margin=${margin} scroll=${offset}`);
-            assert.equal(margin + virtualRowOffset(row.start, margin), expected.start);
+            assert.equal(row.start, expected.start);
           }
           cases += 1;
         }
@@ -94,7 +137,7 @@ test('360 successive position and count changes retain visible coverage on the s
         for (const expected of expectedRows(heights, margin, offset, viewport)) {
           const row = rows.get(expected.index);
           assert.ok(row, `missing ${expected.index} after margin=${margin} count=${count}`);
-          assert.equal(margin + virtualRowOffset(row.start, margin), expected.start);
+          assert.equal(row.start, expected.start);
         }
         cases += 1;
       }
