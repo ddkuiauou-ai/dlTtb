@@ -28,7 +28,9 @@ import { RotatingText } from "@/components/animate-ui/text/rotating";
 import { cn } from "@/lib/utils";
 import { getCommunityName } from "@/lib/community-sites";
 import { beginHomeReaderVisit, getHomeReaderHref, getHomeReaderHttpUrl, getHomeReaderImageUrl } from "@/lib/home-reader";
-import { prefetchHomeReader, startHomeReaderNavigation } from "@/lib/home-reader-data";
+import { planListThumbnail } from "@/lib/list-thumbnail";
+import { cachedFeedPreview, canDrawFeedPreview, deferredPreviewMode, drawFeedPreview, prepaintMode, PreviewImageLoadError, PreviewRequiresHover, startFeedPreview, type PreviewMode } from "@/lib/feed-image-preview";
+import { canPrefetchFeedMedia, prefetchHomeReader, startHomeReaderNavigation } from "@/lib/home-reader-data";
 import { startReaderTiming } from "@/lib/home-reader-timing";
 import { markNavigateToPost } from "@/lib/restore-session";
 import { markPostAsRead } from "@/lib/read-marker";
@@ -39,8 +41,8 @@ import {
 
 import { useModal } from "@/context/modal-context";
 import { usePostList } from "@/context/post-list-context";
-import { usePostCache } from "@/context/post-cache-context";
 import { useCommunityShortName } from "@/context/community-display-names";
+import { usePreferOriginal } from "@/context/home-post-links";
 import type { Post } from "@/lib/types";
 
 // Compact time for list layout (ko-KR locale strings like "2025년 8월 24일 오후 06:52")
@@ -792,19 +794,333 @@ function InitialReactionBadge({ description, hasRelated }: { description: string
   );
 }
 
-function CompactPostContent({ post, timeInfo, priority, communityId, sourceLabel, initialReaction, linkTitle, related }: {
+// Most thumbnails finish loading in the virtual buffer. Only fade images
+// that the reader actually saw waiting. A cached remount should paint at once.
+let thumbnailObserver: IntersectionObserver | undefined;
+// Bound negative caching to this tab. Reversing direction should not retry a
+// blocked host for every recycled card, and a transient error can recover.
+const thumbnailFailures = new Map<string, number>();
+const FAILURE_RETRY_MS = 60_000;
+const MAX_THUMBNAIL_FAILURES = 128;
+// URL and pixel count only. The browser owns all image data.
+const recentThumbnails = new Map<string, number>();
+const MAX_RECENT_THUMBNAILS = 512;
+const SMALL_THUMBNAIL_PIXELS = 600 * 450;
+
+function failedRecently(src: string) {
+  const failedAt = thumbnailFailures.get(src);
+  return failedAt !== undefined && performance.now() - failedAt < FAILURE_RETRY_MS;
+}
+
+function observeThumbnail(image: HTMLImageElement | HTMLCanvasElement) {
+  const observer = thumbnailObserver ??= new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (!target.isConnected || !isIntersecting || target.getAttribute('data-thumbnail') !== 'pending') continue;
+      if (target instanceof HTMLCanvasElement || (target instanceof HTMLImageElement && !target.complete)) {
+        target.dataset.thumbnail = 'waiting';
+      }
+      observer.unobserve(target);
+    }
+  });
+  observer.observe(image);
+}
+
+function prepareThumbnail(image: HTMLImageElement | null, fallback: string | null) {
+  if (!image) return;
+  const recentPixels = recentThumbnails.get(image.src);
+  // Reuse the virtual buffer to get small, previously loaded images ready
+  // before they enter the viewport. Never force a full-size original decode.
+  if (recentPixels && recentPixels <= SMALL_THUMBNAIL_PIXELS) {
+    // A fast reversal may detach the row before the decode resolves.
+    void image.decode?.().catch(() => {});
+  }
+  if (image.complete) {
+    if (image.naturalWidth) showThumbnail(image);
+    // An SSR image may have failed before React attached its error handler.
+    else if (image.currentSrc) retryThumbnail(image, fallback);
+  } else if (!recentPixels) {
+    // A cached remount need not wait at opacity zero for another load event.
+    image.dataset.thumbnail = 'pending';
+    observeThumbnail(image);
+  }
+  return () => thumbnailObserver?.unobserve(image);
+}
+
+function rememberThumbnail(image: HTMLImageElement) {
+  const src = image.src;
+  recentThumbnails.delete(src);
+  recentThumbnails.set(src, image.naturalWidth * image.naturalHeight);
+  if (recentThumbnails.size > MAX_RECENT_THUMBNAILS) {
+    const oldest = recentThumbnails.keys().next().value;
+    if (oldest) recentThumbnails.delete(oldest);
+  }
+}
+
+function showThumbnail(image: HTMLImageElement) {
+  if (image.dataset.thumbnail === 'loaded') return;
+  thumbnailObserver?.unobserve(image);
+  // Tall screenshots often have blank space between panels in the middle.
+  if (image.naturalHeight > image.naturalWidth * 2) image.style.objectPosition = 'center top';
+  const recent = recentThumbnails.has(image.src);
+  if (image.dataset.thumbnail === 'waiting' && !recent) image.dataset.thumbnail = 'loaded';
+  else delete image.dataset.thumbnail;
+  rememberThumbnail(image);
+}
+
+function rememberThumbnailFailure(src: string) {
+  thumbnailFailures.delete(src);
+  thumbnailFailures.set(src, performance.now());
+  if (thumbnailFailures.size > MAX_THUMBNAIL_FAILURES) {
+    const oldest = thumbnailFailures.keys().next().value;
+    if (oldest) thumbnailFailures.delete(oldest);
+  }
+}
+
+function retryThumbnail(image: HTMLImageElement, original: string | null) {
+  if (!image.complete || image.naturalWidth) return;
+  const src = image.getAttribute('src');
+  recentThumbnails.delete(image.src);
+  if (src && navigator.onLine !== false) {
+    rememberThumbnailFailure(src);
+    if (original && src !== original && !failedRecently(original)) {
+      // Keep the same reserved space and fade state during the single retry.
+      image.src = original;
+      return;
+    }
+  }
+  thumbnailObserver?.unobserve(image);
+  image.dataset.thumbnail = 'failed';
+}
+
+// Overscan can mount many rows that never enter the viewport. Only start an
+// extra preview for a settled, visible card, and cancel on virtual recycling.
+function waitForPreview(canvas: HTMLCanvasElement, start: () => void) {
+  let timer: number | undefined;
+  const clear = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener('scroll', schedule);
+    document.removeEventListener('visibilitychange', schedule);
+  };
+  function schedule() {
+    window.clearTimeout(timer);
+    if (document.visibilityState !== 'visible') return;
+    timer = window.setTimeout(() => {
+      clear();
+      observer.disconnect();
+      if (canvas.isConnected && canPrefetchFeedMedia()) start();
+    }, 650);
+  }
+  const observer = new IntersectionObserver(entries => {
+    clear();
+    if (entries[entries.length - 1].intersectionRatio < 0.5) return;
+    window.addEventListener('scroll', schedule, { passive: true });
+    document.addEventListener('visibilitychange', schedule);
+    schedule();
+  }, { threshold: 0.5 });
+  observer.observe(canvas);
+  return () => {
+    clear();
+    observer.disconnect();
+  };
+}
+
+// Keep an existing poster mounted when the original is played on hover.
+function DeferredThumbnail({ original, meta, equivalent, children }: React.PropsWithChildren<{
+  original: string; meta?: Post['thumbnailMeta']; equivalent?: boolean;
+}>) {
+  const [active, setActive] = React.useState(false);
+  const [coverFailed, setCoverFailed] = React.useState(false);
+  const mode = (!children || coverFailed) && deferredPreviewMode(original, meta);
+  const slot = React.useRef<HTMLSpanElement>(null);
+  const timer = React.useRef<number | undefined>(undefined);
+  const cancel = React.useCallback(() => {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+  }, []);
+  React.useEffect(() => {
+    // An SSR publisher cover can fail before React receives its error event.
+    if (slot.current?.querySelector('img[data-thumbnail="failed"]')) setCoverFailed(true);
+    return cancel;
+  }, [cancel]);
+  const leave = () => {
+    cancel();
+    setActive(false);
+  };
+  return (
+    <span
+      ref={slot}
+      data-deferred-thumbnail={!children && !mode ? 'hover' : ''}
+      className="absolute inset-0"
+      onError={event => {
+        if (event.target instanceof HTMLImageElement && event.target.getAttribute('src') !== original) setCoverFailed(true);
+      }}
+      onPointerMove={event => {
+        // Scrolling rows underneath a stationary mouse can cause pointerenter.
+        if (event.pointerType !== 'mouse' || active || timer.current !== undefined || failedRecently(original)) return;
+        if (equivalent && children && !coverFailed) return;
+        // A still uses the very same source. Don't start a second copy on hover.
+        if (mode === 'still' && canPrefetchFeedMedia() && slot.current?.querySelector('canvas')) return;
+        const y = window.scrollY;
+        timer.current = window.setTimeout(() => {
+          timer.current = undefined;
+          if (window.scrollY === y && document.visibilityState === 'visible') setActive(true);
+        }, 250);
+      }}
+      onPointerLeave={leave}
+      onPointerCancel={leave}
+    >
+      {!coverFailed && children}
+      {mode && <FeedPreview src={original} mode={mode} paused={active} />}
+      {active && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={original} alt="" decoding="async" referrerPolicy="no-referrer"
+          width={88} height={64} className="absolute inset-0 size-full bg-muted object-cover"
+          data-thumbnail="waiting"
+          onLoad={event => showThumbnail(event.currentTarget)}
+          onError={event => retryThumbnail(event.currentTarget, null)}
+        />
+      )}
+    </span>
+  );
+}
+
+function FeedPreview({ src, mode, paused, children }: React.PropsWithChildren<{
+  src: string; mode?: PreviewMode; paused?: boolean;
+}>) {
+  const deferred = mode === 'still' || mode === 'range';
+  const [fallback, setFallback] = React.useState<'image' | 'missing' | 'hover'>();
+  const prepare = React.useCallback((host: HTMLSpanElement | null) => {
+    if (!host) return;
+    // Paint directly into the displayed tile. Copying a newly drawn canvas
+    // can force Chrome to decode the full source synchronously on this frame.
+    const cached = cachedFeedPreview(src);
+    if (!cached && (paused || (mode && failedRecently(src)))) return;
+    if (!cached && !deferred && (!canPrefetchFeedMedia() || (mode !== 'prepaint' && typeof createImageBitmap !== 'function'))) {
+      setFallback('image');
+      return;
+    }
+    const request = !cached && !deferred ? startFeedPreview(src, mode) : undefined;
+    const tile = cached ?? request?.canvas;
+    const canvas = tile && !tile.parentNode ? tile : document.createElement('canvas');
+    canvas.className = 'block size-full';
+    host.appendChild(canvas);
+    const show = (result: HTMLCanvasElement) => {
+      if (result !== canvas) {
+        // Two simultaneously visible cards can share an image URL.
+        canvas.width = result.width;
+        canvas.height = result.height;
+        canvas.getContext('2d')?.drawImage(result, 0, 0);
+      }
+    };
+    if (cached) {
+      show(cached);
+      delete canvas.dataset.thumbnail;
+      return () => canvas.remove();
+    }
+    canvas.dataset.thumbnail = 'pending';
+    const controller = new AbortController();
+    const draw = () => (request?.ready ?? drawFeedPreview(src, controller.signal, mode, canvas)).then(result => {
+      if (controller.signal.aborted) return;
+      show(result);
+      thumbnailObserver?.unobserve(canvas);
+      if (deferred || canvas.dataset.thumbnail === 'waiting') canvas.dataset.thumbnail = 'loaded';
+      else delete canvas.dataset.thumbnail;
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      if (deferred) {
+        // A missing first frame must never trigger an automatic full download.
+        if (navigator.onLine !== false) rememberThumbnailFailure(mode + ':' + src);
+        if (error instanceof PreviewImageLoadError && navigator.onLine !== false) rememberThumbnailFailure(src);
+        setFallback('missing');
+        return;
+      }
+      if (error instanceof PreviewRequiresHover) {
+        rememberThumbnailFailure('oversize:' + src);
+        setFallback('hover');
+        return;
+      }
+      if (error instanceof PreviewImageLoadError) {
+        // The original itself failed. Avoid sending the identical request twice.
+        if (navigator.onLine !== false) rememberThumbnailFailure(src);
+        setFallback('missing');
+        return;
+      }
+      rememberThumbnailFailure('preview:' + src);
+      setFallback('image');
+    });
+    const stop = deferred ? waitForPreview(canvas, draw) : undefined;
+    if (!deferred) {
+      observeThumbnail(canvas);
+      void draw();
+    }
+    return () => {
+      stop?.();
+      controller.abort();
+      request?.release();
+      thumbnailObserver?.unobserve(canvas);
+      canvas.remove();
+    };
+  }, [src, mode, paused, deferred]);
+  if (deferred && (fallback || failedRecently(mode + ':' + src))) return null;
+  if (!deferred && (fallback === 'hover' || failedRecently('oversize:' + src))) {
+    return <DeferredThumbnail original={src} />;
+  }
+  if (fallback === 'missing') return <span data-thumbnail="failed" />;
+  if (fallback || failedRecently('preview:' + src) || (!mode && (typeof createImageBitmap !== 'function' || !canPrefetchFeedMedia()))) return children;
+  return <span ref={prepare} aria-hidden="true" className="block size-full" />;
+}
+
+function CompactPostContent({ post, timeInfo, priority, preparePreview, communityId, sourceLabel, initialReaction, linkPart, related }: {
   post: Post;
   timeInfo: ReturnType<typeof formatPostTime>;
   priority: boolean;
+  preparePreview?: boolean;
   communityId: string;
   sourceLabel: React.ReactNode;
   initialReaction?: string;
-  linkTitle?: (title: React.ReactNode) => React.ReactNode;
+  linkPart?: (content: React.ReactNode, part: 'title' | 'media') => React.ReactNode;
   related?: React.ReactNode;
 }) {
   const thumbnail = getHomeReaderImageUrl(post.thumbnail);
-  const [failedThumbnail, setFailedThumbnail] = React.useState<string | null>(null);
-  const thumbnailSrc = thumbnail === failedThumbnail ? null : thumbnail;
+  const plan = planListThumbnail(thumbnail, post.url, communityId, post.thumbnailMeta);
+  // A matched still only replaces the list image. Preserve the selected
+  // article, its community, destination and the reader's original attachment.
+  const copy = !plan.src && plan.deferred && post.issueCoverId
+    ? post.alternatives?.find(peer => peer.id === post.issueCoverId) : undefined;
+  const poster = plan.src ?? getHomeReaderImageUrl(copy?.thumbnail);
+  const fallback = plan.deferred ? null : thumbnail;
+  const src = poster && !failedRecently(poster) ? poster
+    : fallback && !failedRecently(fallback) ? fallback : undefined;
+  const thumbnailRef = React.useCallback((image: HTMLImageElement | null) => prepareThumbnail(image, fallback), [fallback]);
+  const nativeImage = poster && (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      key={poster}
+      ref={thumbnailRef}
+      src={src}
+      data-thumbnail={src ? undefined : 'failed'}
+      alt=""
+      width={88}
+      height={64}
+      className={plan.deferred ? "absolute inset-0 size-full bg-muted object-cover" : "size-full object-cover"}
+      decoding="async"
+      loading={priority ? "eager" : "lazy"}
+      referrerPolicy="no-referrer"
+      onLoad={event => showThumbnail(event.currentTarget)}
+      onError={event => retryThumbnail(event.currentTarget, fallback)}
+    />
+  );
+  const meta = src === thumbnail ? post.thumbnailMeta : undefined;
+  const mode = src ? prepaintMode(src, meta) : undefined;
+  // Only buffered rows fetch encoded bytes. Display-only prepainting can
+  // also prepare a large priority image using its normal browser request.
+  const drawPreview = mode === 'prepaint' || (preparePreview && src && (mode || canDrawFeedPreview(src, meta)));
+  const media = plan.deferred && thumbnail
+    ? <DeferredThumbnail key={thumbnail} original={thumbnail} meta={post.thumbnailMeta} equivalent={!!copy}>{src && nativeImage}</DeferredThumbnail>
+    : src && drawPreview
+      ? <FeedPreview key={src} src={src} mode={mode}>{nativeImage}</FeedPreview>
+      : nativeImage;
   const relatedCount = post.issueMembers === undefined ? (post.clusterSize ?? 1) - 1 : 0;
   const reaction = relatedCount > 0
     ? `관련 글 ${relatedCount.toLocaleString("ko-KR")}개`
@@ -827,7 +1143,7 @@ function CompactPostContent({ post, timeInfo, priority, communityId, sourceLabel
   return (
     <>
       <div className="min-w-0 flex-1">
-        {linkTitle ? linkTitle(title) : title}
+        {linkPart ? linkPart(title, 'title') : title}
         <p className={cn("mt-1 flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs leading-[1.4] text-muted-foreground tabular-nums",
           initialReaction && "flex-wrap gap-y-0.5")}>
           {initialReaction ? (
@@ -838,18 +1154,9 @@ function CompactPostContent({ post, timeInfo, priority, communityId, sourceLabel
           ) : metadata}
         </p>
       </div>
-      {thumbnailSrc && (
-        <div data-compact-post-media className="relative h-[60px] w-20 shrink-0 overflow-hidden rounded-md lg:h-16 lg:w-[88px]">
-          <Image
-            src={thumbnailSrc}
-            alt=""
-            fill
-            sizes="(min-width: 1024px) 88px, 80px"
-            className="object-cover"
-            preload={priority}
-            referrerPolicy="no-referrer"
-            onError={() => setFailedThumbnail(thumbnailSrc)}
-          />
+      {(thumbnail || plan.src) && (
+        <div data-compact-post-media className="relative h-[60px] w-20 shrink-0 overflow-hidden rounded-md bg-muted lg:h-16 lg:w-[88px]">
+          {linkPart ? linkPart(media, 'media') : media}
         </div>
       )}
     </>
@@ -920,11 +1227,6 @@ function PostReaderLink({ postId, ...props }: React.ComponentPropsWithoutRef<typ
   );
 }
 
-function ReaderCardContent({ signedIn, guest }: { signedIn: React.ReactNode; guest: React.ReactNode }) {
-  const { isSignedIn } = useAuth();
-  return isSignedIn ? signedIn : guest;
-}
-
 function CommunityBadge({ id, storedName, className, plain = false }: {
   id: string;
   storedName?: string | null;
@@ -949,48 +1251,30 @@ function CommunityBadge({ id, storedName, className, plain = false }: {
 }
 
 interface PostCardProps {
-  postId: string;
+  post: Post;
   layout: "list" | "grid";
   page?: number;
   storageKeyPrefix?: string;
-  sectionKey: string;
-  isNew?: boolean;
   isPriority?: boolean;
+  preparePreview?: boolean;
   isRead?: boolean;
   compact?: boolean;
   usePostReader?: boolean;
 }
 
-export const PostCard = React.memo(
-  function PostCard({ postId, layout, page, storageKeyPrefix = "", sectionKey, isNew = false, isPriority = false, isRead = false, compact = false, usePostReader = compact }: PostCardProps) {
-    const router = useRouter();
-    const { openModal } = useModal();
-    const { postIds } = usePostList();
-    const { posts } = usePostCache(sectionKey);
-    const post = posts.get(postId) as Post;
-    const { setReasonActive: setPreviewActivationReason } = usePreviewActivationTracker(postId);
+function FullPostContent({ post, layout, isPriority, communityId, sourceLabel, timeInfo }: Pick<PostCardProps, "post" | "layout" | "isPriority"> & {
+    communityId: string;
+    sourceLabel: React.ReactNode;
+    timeInfo: ReturnType<typeof formatPostTime>;
+}) {
+    const { isSignedIn } = useAuth();
+    const { setReasonActive: setPreviewActivationReason } = usePreviewActivationTracker(post.id);
     const handleHoverCardOpenChange = React.useCallback(
       (open: boolean) => {
         setPreviewActivationReason("hovercard", open);
       },
       [setPreviewActivationReason],
     );
-    const isMobile = useIsMobile();
-
-    if (!post) {
-      return null; // Or a loading skeleton
-    }
-
-    const timeInfo = formatPostTime(post.timeAgo || '');
-    const sourceHref = compact || usePostReader ? getHomeReaderHttpUrl(post.url) : null;
-    const readerHref = usePostReader ? getHomeReaderHref(post) : null;
-    const externalHref = usePostReader && !readerHref ? sourceHref : null;
-    const communityId = post.communityId || post.community || (externalHref ? new URL(externalHref).hostname : '');
-    const sourceLabel = externalHref ? (
-      <span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground">
-        원문 <ArrowUpRight aria-hidden="true" className="size-3" />
-      </span>
-    ) : null;
 
     const GridExtras = () => (
       <div className="flex items-center gap-2">
@@ -1260,6 +1544,15 @@ export const PostCard = React.memo(
         )
     );
 
+    return isSignedIn ? renderSignedInCardContent() : renderSignedOutCardContent();
+}
+
+function ModalPostLink({ post, page, storageKeyPrefix, compact, isRead, className, children }: React.PropsWithChildren<
+  Omit<PostCardProps, "layout" | "isPriority" | "usePostReader"> & { className: string }
+>) {
+    const { openModal } = useModal();
+    const { postIds } = usePostList();
+    const isMobile = useIsMobile();
     const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
@@ -1276,18 +1569,43 @@ export const PostCard = React.memo(
       openModal(post.id, postIds);
     };
 
+    return (
+      <Link
+        href={`/posts/${post.id}`}
+        prefetch={!isMobile}
+        className={className}
+        data-compact-post-card={compact || undefined}
+        data-read={isRead ? '1' : undefined}
+        onClick={handleClick}
+      >
+        {children}
+      </Link>
+    );
+}
+
+const originalSourceLabel = (
+  <span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground">
+    원문 <ArrowUpRight aria-hidden="true" className="size-3" />
+  </span>
+);
+
+export const PostCard = React.memo(
+  function PostCard({ post, layout, page, storageKeyPrefix = "", isPriority = false, preparePreview, isRead = false, compact = false, usePostReader = compact }: PostCardProps) {
+    const router = useRouter();
+    const preferOriginal = usePreferOriginal();
+    const timeInfo = formatPostTime(post.timeAgo || '');
+    const sourceHref = compact || usePostReader ? getHomeReaderHttpUrl(post.url) : null;
+    const readerHref = usePostReader && !(preferOriginal && sourceHref) ? getHomeReaderHref(post) : null;
+    const externalHref = usePostReader && !readerHref ? sourceHref : null;
+    const communityId = post.communityId || post.community || (externalHref ? new URL(externalHref).hostname : '');
+    const sourceLabel = externalHref ? originalSourceLabel : null;
     const linkClassName = cn(
       "post-thumbnail-link",
       compact
         ? "flex h-full min-h-[62px] min-w-0 items-center gap-2.5 bg-card px-3 py-[9px] hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         : "block rounded-lg",
-      isNew && "fade-in",
       isRead && "is-read",
     );
-
-    const compactContent = compact ? (
-      <CompactPostContent post={post} timeInfo={timeInfo} priority={isPriority} communityId={communityId} sourceLabel={sourceLabel} />
-    ) : null;
 
     if (usePostReader) {
       const openReaderPost = (event: React.MouseEvent<HTMLAnchorElement>, target: Parameters<typeof beginHomeReaderVisit>[0] & { title: string },
@@ -1327,12 +1645,18 @@ export const PostCard = React.memo(
         : post.issueMembers.filter(member => member.id !== post.id).length;
       const initialReaction = compact ? getInitialReactionDescription(post.home) : undefined;
       if (compact && (relatedCount > 0 || initialReaction)) {
-        const titleLinkClass = "post-thumbnail-link block after:absolute after:inset-0";
-        const linkTitle = (title: React.ReactNode) => readerHref ? (
-          <PostReaderLink postId={post.id} href={readerHref} className={titleLinkClass} aria-description={initialReaction} onClick={handleReaderClick}>{title}</PostReaderLink>
-        ) : externalHref ? (
-          <a href={externalHref} rel="noopener noreferrer" className={titleLinkClass} aria-description={initialReaction} onClick={handleReaderClick}>{title}</a>
-        ) : title;
+        // The positioned thumbnail sits above the title's stretched link.
+        // Give it the same native navigation without another keyboard stop.
+        const linkPart = (content: React.ReactNode, part: 'title' | 'media') => {
+          const props = part === 'title'
+            ? { className: 'post-thumbnail-link block after:absolute after:inset-0', 'aria-description': initialReaction }
+            : { className: 'block size-full', 'aria-hidden': true, tabIndex: -1 };
+          return readerHref ? (
+            <PostReaderLink postId={post.id} href={readerHref} {...props} onClick={handleReaderClick}>{content}</PostReaderLink>
+          ) : externalHref ? (
+            <a href={externalHref} rel="noopener noreferrer" {...props} onClick={handleReaderClick}>{content}</a>
+          ) : content;
+        };
         const related = relatedCount > 0 ? (
           <RelatedIssuePosts key={`${post.id}:${post.clusterId ?? ""}`} post={post} count={relatedCount} hasInitialReaction={Boolean(initialReaction)}
             onNavigate={(event, member, inReader, anchor) => {
@@ -1342,17 +1666,12 @@ export const PostCard = React.memo(
 
         return (
           <div {...cardProps} className={cn(linkClassName, "relative")}>
-            <CompactPostContent post={post} timeInfo={timeInfo} priority={isPriority} communityId={communityId} sourceLabel={sourceLabel}
-              initialReaction={initialReaction} linkTitle={linkTitle} related={related} />
+            <CompactPostContent post={post} timeInfo={timeInfo} priority={isPriority} preparePreview={preparePreview} communityId={communityId} sourceLabel={sourceLabel}
+              initialReaction={initialReaction} linkPart={linkPart} related={related} />
           </div>
         );
       }
-      const content = compactContent ?? (
-        <Card className={readerHref || externalHref ? "cursor-pointer transition-shadow hover:shadow-md" : undefined}>
-          <ReaderCardContent signedIn={renderSignedInCardContent()} guest={renderSignedOutCardContent()} />
-        </Card>
-      );
-
+      const content = renderContent();
       if (readerHref) {
         return <PostReaderLink postId={post.id} href={readerHref} {...cardProps} onClick={handleReaderClick}>{content}</PostReaderLink>;
       }
@@ -1363,28 +1682,27 @@ export const PostCard = React.memo(
       return <div {...cardProps}>{content}</div>;
     }
 
+    function renderContent() {
+      return compact ? (
+        <CompactPostContent post={post} timeInfo={timeInfo} priority={isPriority} preparePreview={preparePreview} communityId={communityId} sourceLabel={sourceLabel} />
+      ) : (
+        <Card className={!usePostReader || readerHref || externalHref ? "cursor-pointer transition-shadow hover:shadow-md" : undefined}>
+          <FullPostContent post={post} layout={layout} timeInfo={timeInfo} isPriority={isPriority} communityId={communityId} sourceLabel={sourceLabel} />
+        </Card>
+      );
+    }
+    const content = renderContent();
     return (
       <>
         <Show when="signed-in">
-          <Link
-            id={compact ? undefined : `post-${post.id}`}
-            href={`/posts/${post.id}`}
-            prefetch={!isMobile}
-            className={linkClassName}
-            data-compact-post-card={compact || undefined}
-            data-read={isRead ? '1' : undefined}
-            onClick={handleClick}
-          >
-            {compactContent ?? <Card className="transition-shadow cursor-pointer hover:shadow-md">
-              {renderSignedInCardContent()}
-            </Card>}
-          </Link>
+          <ModalPostLink post={post} page={page} storageKeyPrefix={storageKeyPrefix} compact={compact} isRead={isRead} className={linkClassName}>
+            {content}
+          </ModalPostLink>
         </Show>
         <Show when="signed-out">
           {compact && !sourceHref ? (
-            <div className={linkClassName} data-compact-post-card data-read={isRead ? '1' : undefined}>{compactContent}</div>
+            <div className={linkClassName} data-compact-post-card data-read={isRead ? '1' : undefined}>{content}</div>
           ) : <a
-            id={compact ? undefined : `post-${post.id}`}
             href={sourceHref ?? post.url}
             target="_blank"
             rel="noopener noreferrer"
@@ -1393,9 +1711,7 @@ export const PostCard = React.memo(
             data-read={isRead ? '1' : undefined}
             onClick={() => markPostAsRead({ id: post.id, title: post.title, url: post.url })}
           >
-            {compactContent ?? <Card className="transition-shadow cursor-pointer hover:shadow-md">
-              {renderSignedOutCardContent()}
-            </Card>}
+            {content}
           </a>}
         </Show>
       </>

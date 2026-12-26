@@ -29,7 +29,6 @@ export default function TopRefreshOnScroll({
   spinnerText?: string;
 }) {
   const lastYRef = useRef<number>(0);
-  const scrollingUpRef = useRef<boolean>(false);
   const coolingRef = useRef<boolean>(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -58,7 +57,6 @@ export default function TopRefreshOnScroll({
       const y = window.scrollY || 0;
       const last = lastYRef.current;
       const movingUp = y < last;
-      scrollingUpRef.current = movingUp; // true if moving upward
 
       // Accumulate upward movement; reset on downward scroll
       if (movingUp) {
@@ -70,7 +68,6 @@ export default function TopRefreshOnScroll({
 
       // If enabled: require a substantial upward scroll before triggering at top
       if (
-        enableScrollTopTrigger &&
         movingUp &&
         y <= topThreshold &&
         last > topThreshold &&
@@ -110,7 +107,7 @@ export default function TopRefreshOnScroll({
       }
     };
 
-    window.addEventListener("scroll", onScroll, { passive: true });
+    if (enableScrollTopTrigger) window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("touchstart", onTouchStart, { passive: true });
     window.addEventListener("touchmove", onTouchMove, { passive: true });
     window.addEventListener("touchend", onTouchEnd, { passive: true });

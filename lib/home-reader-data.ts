@@ -190,12 +190,16 @@ function startRequest(postId: string, speculative: boolean, reload: boolean): Pe
   return request;
 }
 
-export function prefetchHomeReader(postId: string): void {
-  if (typeof window === "undefined" || document.visibilityState !== "visible" || navigator.onLine === false) return;
+export function canPrefetchFeedMedia(): boolean {
+  if (typeof navigator === "undefined" || navigator.onLine === false) return false;
   const { connection } = navigator as Navigator & {
     connection?: { saveData?: boolean; effectiveType?: string };
   };
-  if (connection?.saveData || connection?.effectiveType === "2g" || connection?.effectiveType === "slow-2g") return;
+  return !connection?.saveData && connection?.effectiveType !== "2g" && connection?.effectiveType !== "slow-2g";
+}
+
+export function prefetchHomeReader(postId: string): void {
+  if (typeof window === "undefined" || document.visibilityState !== "visible" || !canPrefetchFeedMedia()) return;
   if (!isHomeReaderPostId(postId) || speculativeRequest || pending.has(postId) || getCached(postId)) return;
   speculativeRequest = startRequest(postId, true, false);
 }

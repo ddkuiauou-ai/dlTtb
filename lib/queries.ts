@@ -24,6 +24,7 @@ import { previewListFilter } from "./home-preview";
 import { kananaCategories } from "./kanana-categories";
 import { displayCategories, postMedia } from "./media-categories";
 import { getHomeReaderHttpUrl } from "./home-reader";
+import { feedAttachment, postThumbnail } from "./post-thumbnail-data";
 import { normalizeCrawledHtml } from "./html-normalize";
 import type { HomeIssueMember, Post, Range } from "./types";
 import {
@@ -543,7 +544,11 @@ export async function getPostDetail(id: string, reader: Pick<typeof db, "select"
   };
 
   // 이미지/임베드/댓글
-  const images = await reader.select().from(postImages).where(eq(postImages.postId, id));
+  // Keep collector diagnostics out of detail JSON and static pages.
+  const images = await reader.select({
+    id: postImages.id, postId: postImages.postId, url: postImages.url, urlHash: postImages.urlHash,
+    alt: postImages.alt, width: postImages.width, height: postImages.height,
+  }).from(postImages).where(eq(postImages.postId, id));
   const embeds = await reader.select().from(postEmbeds).where(eq(postEmbeds.postId, id));
   const comments = await reader
     .select()
@@ -724,7 +729,7 @@ export async function getRelatedPosts(postId: string, limit = 8) {
   }));
 }
 
-// Hydrate posts by ids (with image/cluster meta, YouTube/mp4/image priority)
+// Shared by the live seed, preview pages and the static home JSON generator.
 export async function hydratePosts(ids: string[]) {
   if (!ids.length) return [];
 
@@ -750,7 +755,9 @@ export async function hydratePosts(ids: string[]) {
       x_thumb: sql<string>`(SELECT e.thumbnail FROM ${postEmbeds} e WHERE e.post_id = ${posts.id} AND e.type = 'X' AND e.thumbnail IS NOT NULL ORDER BY (CASE WHEN POSITION(e.url IN COALESCE(${posts.content}, '')) > 0 THEN 0 ELSE 1 END), e.url ASC LIMIT 1)`,
       x_url: sql<string>`(SELECT e.url FROM ${postEmbeds} e WHERE e.post_id = ${posts.id} AND e.type = 'X' ORDER BY (CASE WHEN POSITION(e.url IN COALESCE(${posts.content}, '')) > 0 THEN 0 ELSE 1 END), e.url ASC LIMIT 1)`,
       mp4_url: sql<string>`(SELECT e.url FROM ${postEmbeds} e WHERE e.post_id = ${posts.id} AND e.type IN ('video','mp4') ORDER BY (CASE WHEN POSITION(e.url IN COALESCE(${posts.content}, '')) > 0 THEN 0 ELSE 1 END), e.url ASC LIMIT 1)`,
-      img_url: sql<string>`(SELECT url FROM ${postImages} WHERE post_id = ${posts.id} ORDER BY width DESC NULLS LAST, url ASC LIMIT 1)`,
+      attachment: feedAttachment,
+      listThumbnailUrl: posts.listThumbnailUrl,
+      listThumbnailMetadata: posts.listThumbnailMetadata,
     })
     .from(posts)
     .leftJoin(sites, and(eq(posts.site, sites.id), eq(posts.board, sites.board)))
@@ -766,7 +773,6 @@ export async function hydratePosts(ids: string[]) {
     const r = hmap.get(id);
     if (!r) continue;
 
-    const image = r.yt_thumb || r.x_thumb || r.img_url || null;
     const hoverPlayerKind = r.yt_url ? "youtube" : r.x_url ? "x" : r.mp4_url ? "mp4" : null;
     const hoverPlayerUrl = r.yt_url || r.x_url || r.mp4_url || null;
 
@@ -790,7 +796,7 @@ export async function hydratePosts(ids: string[]) {
           : r.timestamp?.toLocaleString?.("ko-KR", {
             year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit",
           }) ?? "",
-      thumbnail: image,
+      ...postThumbnail(r),
       content: r.content ?? null,
       embed: hoverPlayerKind && hoverPlayerUrl ? { type: hoverPlayerKind, url: hoverPlayerUrl } : undefined,
       hasYouTube: r.hasYouTube,

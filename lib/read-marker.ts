@@ -86,11 +86,6 @@ export function markPostAsRead(post: PostInfo) {
         // notify layout to re-apply marks (client navigation)
         window.dispatchEvent(new Event("readPosts:updated"));
 
-        // optional debug
-        if (localStorage.getItem("debugReadMark") === "1") {
-            // eslint-disable-next-line no-console
-            console.debug("[read-mark]", { postId: post.id, title: post.title, size: Object.keys(pruned).length });
-        }
     } catch {
         // no-op
     }

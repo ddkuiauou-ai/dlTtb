@@ -13,7 +13,12 @@ export function chooseIssueSources(posts: Post[], selection: readonly string[] |
   if (!selection) return posts;
   const allowed = new Set(selection);
   return posts.flatMap(post => {
-    if (allowed.has(post.communityId)) return [post];
+    if (allowed.has(post.communityId)) {
+      if (post.issueCoverId && !post.alternatives?.some(p => p.id === post.issueCoverId && allowed.has(p.communityId))) {
+        return [{ ...post, issueCoverId: undefined }];
+      }
+      return [post];
+    }
     const match = post.alternatives?.find(p => allowed.has(p.communityId));
     if (!match) return [];
     return [{

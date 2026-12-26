@@ -96,6 +96,7 @@ flowchart TD
 
 [웹 조사](doc/WEB_IMPLEMENTATION.md), [Dagster 조사](doc/DATA_PIPELINE.md), [문서 싱크 차이](doc/DOCUMENTATION_DRIFT.md),
 [업그레이드 인수인계](doc/UPGRADE_HANDOFF.md)는 2026-10-04의 기록이다.
-[기존 로드맵](doc/IS_ROADMAP.md), [페이지 명세](doc/spec.md), [UI 문서](doc/ui.md), [서비스 문서](doc/service.md)와 이전 DB 설정 문서는 설계 이력을 확인할 때만 본다.
+[기존 로드맵](doc/IS_ROADMAP.md), [페이지 명세](doc/spec.md), [서비스 문서](doc/service.md)와 이전 DB 설정 문서는 설계 이력을 확인할 때만 본다.
+무한 스크롤과 사진 표시는 [UI 규칙](doc/agent-rules/ui.md#무한-스크롤과-썸네일)과 [홈 JSON 계약](doc/HOME_FEED_JSON_CONTRACT.md)을 따른다.
 
 소스와 기존 가이드가 다르면 현재 코드와 실제 운영 검증을 우선한다. 업그레이드 후에는 변경된 구현과 검증 결과를 근거로 문서를 갱신하고, 이 기준일과 상태도 함께 업데이트한다.

@@ -2,7 +2,6 @@ import type { Metadata } from 'next'
 import './globals.css'
 import Script from 'next/script'
 import { ModalProvider } from '@/context/modal-context'
-import { PostCacheProvider } from '@/context/post-cache-context'
 import { PostViewerModal } from '@/components/post-viewer-modal'
 import { TailwindIndicator } from '@/components/tailwind-indicator'
 import { ClientClerkProvider } from '@/components/clerk-provider'
@@ -92,6 +91,8 @@ export default function RootLayout({
       for (var i = 0; i < mutations.length; i++) {
         var mu = mutations[i];
         if (mu.addedNodes && mu.addedNodes.length) {
+          // Virtual cards already receive their read status from the feed.
+          if (mu.target instanceof Element && mu.target.closest('[data-virtual-feed]')) continue;
           scheduleScan();
           break;
         }
@@ -109,17 +110,12 @@ export default function RootLayout({
     });
     window.addEventListener('readPosts:updated', function(){ refreshReadSet(); scheduleScan(); });
 
-    if (localStorage.getItem('debugReadMark')==='1') {
-      console.debug('[read-mark:layout] ready');
-    }
   } catch (e) { /* no-op */ }
 })();`}</Script>
-          <PostCacheProvider>
-            <ModalProvider>
-              {children}
-              <PostViewerModal />
-            </ModalProvider>
-          </PostCacheProvider>
+          <ModalProvider>
+            {children}
+            <PostViewerModal />
+          </ModalProvider>
           <TailwindIndicator />
         </ClientClerkProvider>
       </body>

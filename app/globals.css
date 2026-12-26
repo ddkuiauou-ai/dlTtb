@@ -125,6 +125,28 @@ html, body {
   transition: opacity 200ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+[data-compact-post-media] [data-thumbnail]:not([data-thumbnail="loaded"]) {
+  opacity: 0;
+}
+
+[data-compact-post-media]:has([data-deferred-thumbnail], [data-thumbnail="failed"]) {
+  background: transparent;
+}
+
+/* Reserve space for late photos, but let titles use the full row when this
+   device cannot open a hover-only original. */
+@media (any-hover: none) {
+  [data-compact-post-media]:has([data-deferred-thumbnail="hover"]) {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-compact-post-media] [data-thumbnail="loaded"] {
+    transition: opacity 180ms ease-out;
+  }
+}
+
 .post-thumbnail-link:focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
@@ -142,22 +164,69 @@ a.is-read .post-title,
   color: hsl(var(--muted-foreground));
 }
 
-@keyframes fi {
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+/* Keep the return ring inside its cell, including the one-pixel grid seams. */
+@property --feed-return-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
 }
 
-.fade-in {
-  animation: fi 0.2s ease-out forwards;
+.post-anchor.restore-glow::before,
+.post-anchor.restore-glow::after {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  border-radius: var(--radius);
+}
+
+.post-anchor.restore-glow::after {
+  content: "";
+  outline: 3px solid hsl(var(--ring));
+  outline-offset: -3px;
+}
+
+.post-anchor.restore-glow:has(> [data-compact-post-card])::before,
+.post-anchor.restore-glow:has(> [data-compact-post-card])::after {
+  border-radius: 0;
+}
+
+/* Compact links draw their keyboard focus ring inside the first two pixels. */
+.post-anchor.restore-glow:has(> [data-compact-post-card]:focus)::before,
+.post-anchor.restore-glow:has(> [data-compact-post-card]:focus)::after {
+  inset: 3px;
+}
+
+@media (forced-colors: none) {
+  @supports (mask-composite: exclude) {
+    .post-anchor.restore-glow::after {
+      --return-ring: conic-gradient(from var(--feed-return-angle, 0deg), #ff0066, #ff8a00, #ffdc00, #00e676, #00b0ff, #8e24aa, #ff0066);
+      outline: none;
+      padding: 3px;
+      background-image: radial-gradient(circle, white 7px, #80ffff 12px, #009bff 25px, #732bff 44px, #ff2691 60px, transparent 82px), var(--return-ring);
+      mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      mask-composite: exclude;
+    }
+
+    /* Keep the single perimeter sweep in reduced motion, without the inner halo. */
+    @media (prefers-reduced-motion: no-preference) {
+      .post-anchor.restore-glow::before {
+        content: "";
+        background: radial-gradient(ellipse 27px 16px, #00cfffbb, #4861ff55 45%, transparent);
+      }
+    }
+
+    .post-anchor.restore-glow::before,
+    .post-anchor.restore-glow::after {
+      /* At twice the box size, 100% places the light's center on the near edge. */
+      background-size: 200% 200%, auto;
+      background-position: 100% 100%;
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .post-thumbnail {
     transition: none;
-  }
-  .fade-in {
-    animation: none;
   }
 }

@@ -3,6 +3,7 @@ import CategoryFeed from '@/components/CategoryFeed.client';
 import { HeaderClient } from '@/components/header-client';
 import PostGrid from '@/components/post-grid';
 import { CommunityDisplayNamesProvider } from '@/context/community-display-names';
+import { HomePostLinks } from '@/context/home-post-links';
 import { FIXTURE_PAGE_SIZE, makeFixturePosts } from '@/lib/testing/feed-fixture';
 import type { Post } from '@/lib/types';
 import FeedFixture from './feed-fixture';
@@ -109,7 +110,9 @@ export default async function TestFeedPage({ searchParams }: { searchParams: Pro
     <>
       {communities && <HeaderClient communities={communities} homeControls={compact} />}
       {compact || value('shortNames', '0') === '1' ? (
-        <CommunityDisplayNamesProvider shortNames={fixtureShortNames}>{feed}</CommunityDisplayNamesProvider>
+        <CommunityDisplayNamesProvider shortNames={fixtureShortNames}>
+          {compact && value('home', '0') === '1' ? <HomePostLinks>{feed}</HomePostLinks> : feed}
+        </CommunityDisplayNamesProvider>
       ) : feed}
     </>
   );

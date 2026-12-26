@@ -26,15 +26,9 @@ wait_for_job
 pnpm tsx scripts/build-keyword-json.ts &
 wait_for_job
 
-# --- Matrix 실행: main 페이지 ---
-echo "Starting matrix builds for main pages..."
-for range in 3h 6h 24h 1w; do
-  for section in fresh trending top ranked; do
-    # 환경변수를 설정하고 백그라운드에서 실행합니다.
-    RANGE=$range SECTION=$section pnpm tsx scripts/build-main-json.ts &
-    wait_for_job
-  done
-done
+# 홈 후속 페이지는 최신 24시간 목록만 생성한다.
+RANGE=24h SECTION=fresh pnpm tsx scripts/build-main-json.ts &
+wait_for_job
 
 # --- Matrix 실행: category 페이지 ---
 echo "Starting matrix builds for category pages..."

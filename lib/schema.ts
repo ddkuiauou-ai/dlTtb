@@ -1,4 +1,4 @@
-import { pgTable, pgMaterializedView, text, varchar, integer, timestamp, boolean, uuid, index, unique, primaryKey, jsonb, doublePrecision, customType } from "drizzle-orm/pg-core"; import { sql } from "drizzle-orm";
+import { pgTable, pgMaterializedView, text, varchar, integer, bigint, timestamp, boolean, uuid, index, unique, primaryKey, jsonb, doublePrecision, customType } from "drizzle-orm/pg-core"; import { sql } from "drizzle-orm";
 
 // Drizzle 버전에 따라 bytea 내장이 없을 수 있어 customType로 정의
 export const pgBytea = customType<{ data: Buffer | null; driverData: Buffer | null }>({
@@ -26,6 +26,8 @@ export const posts = pgTable("posts", {
   dislikeCount: integer("dislike_count").default(0),
   commentCount: integer("comment_count").default(0),
   imageCount: integer("image_count").default(0),
+  listThumbnailUrl: text("list_thumbnail_url"),
+  listThumbnailMetadata: jsonb("list_thumbnail_metadata"),
   embedCount: integer("embed_count").default(0), // 추가: embed 개수
   crawledAt: timestamp("crawled_at", { withTimezone: true }).defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(), // NOTE: defaultNow는 생성 시점에만, 앱 레벨에서 갱신 필요
@@ -80,6 +82,10 @@ export const postImages = pgTable("post_images", {
   alt: text("alt"),
   width: integer("width"),
   height: integer("height"),
+  fileSize: bigint("file_size", { mode: "number" }),
+  mimeType: text("mime_type"),
+  isAnimated: boolean("is_animated"),
+  imageMetadata: jsonb("image_metadata"),
 }, (table) => [
   index("post_images_post_id_idx").on(table.postId),
   unique("post_images_post_id_url_uq").on(table.postId, table.urlHash),

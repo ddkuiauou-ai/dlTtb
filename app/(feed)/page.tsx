@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { FeedShell } from "@/components/feed-shell";
 import PostGrid from "@/components/post-grid";
+import { HomePostLinks } from "@/context/home-post-links";
 import { getMainPagePosts, getSites } from "@/lib/queries";
 import { previewFeed } from "@/lib/preview-feed";
 import { getHomeSections } from "@/lib/home-sections";
@@ -26,8 +27,8 @@ export default async function Home() {
     getSites(),
   ]);
 
-  return (
-    <FeedShell initialSites={sites} refreshOnPull previewKeywords={previewKeywords}>
+  return <FeedShell initialSites={sites} refreshOnPull previewKeywords={previewKeywords}>
+    <HomePostLinks>
       <div data-compact-home-feed className="grid min-w-0 gap-5">
         {/* 섹션별 목적에 맞는 고정/연동 + 교차 중복 제거 */}
         <Suspense fallback={null}>
@@ -111,6 +112,6 @@ export default async function Home() {
         </Suspense>
 
       </div>
-    </FeedShell>
-  );
+    </HomePostLinks>
+  </FeedShell>;
 }
