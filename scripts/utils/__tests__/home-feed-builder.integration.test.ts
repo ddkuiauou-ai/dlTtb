@@ -5,11 +5,13 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import { Client } from "pg";
 import { validateHomeFeedGeneration } from "../home-feed-generation";
 
 const database = process.env.HOME_FEED_FIXTURE_DATABASE;
 const repository = process.cwd();
+const tsxLoader = pathToFileURL(path.join(repository, "node_modules/tsx/dist/loader.mjs")).href;
 
 test("actual home JSON builder publishes complete fixture generations without predicted SSR exclusions", { skip: !database, timeout: 60000 }, async () => {
   assert.ok(database?.endsWith("_fixture"), "HOME_FEED_FIXTURE_DATABASE must name a dedicated *_fixture database");
@@ -48,7 +50,7 @@ test("actual home JSON builder publishes complete fixture generations without pr
     };
     const build = async () => {
       await new Promise<void>((resolve, reject) => {
-        const child = spawn(process.execPath, ["--import", path.join(repository, "node_modules/tsx/dist/loader.mjs"), path.join(repository, "scripts/build-main-json.ts")], {
+        const child = spawn(process.execPath, ["--import", tsxLoader, path.join(repository, "scripts/build-main-json.ts")], {
           cwd: directory,
           env: { ...process.env, NODE_ENV: "production", POSTGRES_HOST: host, POSTGRES_PORT: String(port), POSTGRES_USER: user, POSTGRES_PASSWORD: password ?? "", POSTGRES_DB: database, PGOPTIONS: `-c search_path=${schema} -c default_transaction_read_only=on`, RANGE: "24h", SECTION: "fresh", PAGE_SIZE: "20", MAX_PAGES: "10" },
           stdio: ["ignore", "pipe", "pipe"],

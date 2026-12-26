@@ -183,3 +183,8 @@
 - **다음 행동** — [검증 규칙](agent-rules/verification.md)에 따라 빈 전용 fixture에서 통합 시험을 마친 뒤 빌드 데이터를 넣는다.
 - **범위·예외** — 직접 관리하는 시험 DB에만 적용한다. 기존 업무 DB나 타인 데이터를 비우지 않는다.
 - **검증 상태** — 2026-10-09 시험 기대값 변경 없이 단위·통합 37건이 통과했다.
+
+### 격리된 작업 디렉터리에서 TypeScript 빌더가 종료되는 경우
+
+- [홈 생성기 통합 시험](../scripts/utils/__tests__/home-feed-builder.integration.test.ts)은 임시 디렉터리에서 Node를 실행한다. Windows의 절대 경로를 `--import`에 그대로 넘기면 `ERR_UNSUPPORTED_ESM_URL_SCHEME`가 발생한다.
+- 외부 작업 디렉터리에서 저장소의 로더를 읽을 때는 `pathToFileURL`로 변환한다. Windows의 Node 24와 전용 PostgreSQL에서 홈 생성기·소비 시험 7건을 확인했다.
