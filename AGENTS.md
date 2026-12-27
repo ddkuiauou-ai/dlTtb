@@ -57,7 +57,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 [package.json](package.json)의 scripts와 engines, [.nvmrc](.nvmrc)를 확인한다.
 Node는 `>=24.19.0 <25`다. 로컬 명령은 저장소 루트에서 `bun run <스크립트>`로 실행한다.
 로컬 설치는 `bun install --frozen-lockfile --no-save`, 설치된 패키지의 CLI는 `bunx --no-install`을 쓴다.
-CI는 pnpm 12.9.1을 쓰므로 [잠금 파일](pnpm-lock.yaml)과 [패치 등록](pnpm-workspace.yaml)을 보존한다.
+CI는 pnpm 12.31.0을 쓰므로 [잠금 파일](pnpm-lock.yaml)과 [설치 설정](pnpm-workspace.yaml)을 보존한다.
 
 | 작업 | 명령과 판정 기준 |
 | --- | --- |
@@ -84,3 +84,11 @@ CI는 pnpm 12.9.1을 쓰므로 [잠금 파일](pnpm-lock.yaml)과 [패치 등록
 [Codex](https://learn.chatgpt.com/docs/agent-configuration/agents-md)는 시작 시 프로젝트 루트부터 작업 디렉터리까지 지침을 탐색한다.
 [Claude](https://code.claude.com/docs/en/memory)와 [Gemini](https://geminicli.com/docs/cli/gemini-md/)의 진입 파일도 이 파일을 참조한다.
 표의 링크는 직접 찾아 읽는 경로다. 파일명이나 링크만으로 상세 규칙이나 교훈이 자동으로 로딩되지는 않는다.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

@@ -36,9 +36,11 @@
 - [워크플로](../../.github/workflows/build-contents.yml)는 Node 24·pnpm frozen 설치 후 콘텐츠를 만들고
   `pnpm exec tsc --noEmit`, `pnpm lint`, `pnpm test`, `pnpm build:cloudflare`를 실행한다.
   브라우저 회귀는 별도다. 로컬 Next 빌드와 Workers 빌드를 이유 없이 중복 실행하지 않는다.
-- OpenNext 1.20.9는 [패치](../../patches/@opennextjs__cloudflare@1.20.9.patch),
-  [등록](../../pnpm-workspace.yaml), [잠금 파일](../../pnpm-lock.yaml)을 함께 유지한다.
-  정식 수정 버전으로 교체할 때는 패치 제거 후 깨끗한 설치와 실제 workerd 요청을 다시 확인한다.
+- OpenNext 1.21.2는 [preview-props.json 포함 수정](https://github.com/opennextjs/opennextjs-cloudflare/pull/1356)과
+  [Next.js 16.5 호환 수정](https://github.com/opennextjs/opennextjs-cloudflare/pull/1533)을 포함한다.
+  Windows에서는 [OpenNext AWS 4.3.1 정션 패치](../../patches/@opennextjs__aws@4.3.1.patch)를
+  [설치 설정](../../pnpm-workspace.yaml)과 [잠금 파일](../../pnpm-lock.yaml)에 함께 등록한다.
+  Next.js나 OpenNext를 갱신하면 깨끗한 설치와 실제 workerd 요청을 다시 확인한다.
 - 배포 관련 변경은 [배포 가이드](../../DEPLOYMENT.md)를 따라 로컬 Worker에서 HTML·RSC, 리디렉션,
   정적 자산, 404, 캐시 헤더, 동일 출처 상세 JSON을 확인한다. 로컬 응답으로 운영 R2 연결을 보증하지 않는다.
 - `main` push 및 수동 실행은 `deploy_site=false`여도 실제 R2에 상세 JSON을 업로드할 수 있다.
@@ -50,7 +52,8 @@
 지침만 바꿀 때는 서버·DB·제품 시험을 실행할 필요가 없다.
 
 1. `wc -l AGENTS.md`로 300줄 이내인지 보고, Claude·Gemini 진입 파일이 공통 원본을 참조하는지 확인한다.
-2. Next 관리 블록이 한 번만 있는지와 설치된 생성기의 `hasCurrentAgentRules(process.cwd())` 결과를 확인한다.
+2. Next 지침과 업그레이드 알림 블록이 각각 한 번만 있는지 확인한다. 설치된 생성기의
+   `hasCurrentAgentRules(process.cwd())`와 `hasCurrentAgentUpgrade(process.cwd())` 결과를 확인한다.
 3. 상대 링크·앵커·스크립트를 실제 파일과 [manifest](../../package.json)에 대조한다.
    신규 미추적 문서도 확인한다. `git diff --check`만으로는 새 파일 내용을 검사할 수 없다.
 4. 대표 변경에서 공통 지침 → 해당 규칙과 교훈 → 검증 절차를 따라간다.

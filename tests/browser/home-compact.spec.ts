@@ -799,7 +799,7 @@ test('clicking a hovered card joins its pending detail request and caps speculat
     expect(secondRequests).toBe(0);
 
     await first.click();
-    await expect(page.getByRole('status')).toContainText('글을 불러오는 중');
+    await expect(page.getByRole('status').filter({ hasText: '글을 불러오는 중' })).toBeVisible();
     releaseResponse();
     await expect(page.getByRole('heading', { name: detail.title, level: 1 })).toBeVisible();
     expect(firstRequests).toBe(1);
@@ -853,7 +853,7 @@ test('a failed speculative request falls back to the foreground reader request',
     await card.hover();
     await expect.poll(() => requests).toBe(1);
     await card.click();
-    await expect(page.getByRole('status')).toContainText('글을 불러오는 중');
+    await expect(page.getByRole('status').filter({ hasText: '글을 불러오는 중' })).toBeVisible();
     releaseResponse();
 
     await expect(page.getByRole('heading', { name: detail.title, level: 1 })).toBeVisible();

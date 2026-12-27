@@ -172,8 +172,16 @@
 - **잘못된 행동** — 빌드 종료 코드만 보면 Worker 실행에 필요한 파일 누락을 놓친다.
 - **원인·근거** — [업데이트 검증](NEXT16_4_UPGRADE_RESULT_2026-10-09.md)에서 번들의 `preview-props.json` 누락을 확인했다.
 - **다음 행동** — [검증 규칙](agent-rules/verification.md)에 따라 패치 적용 여부와 실제 workerd HTTP·RSC 응답을 확인한다.
-- **범위·예외** — 이 버전 조합의 패치다. 정식 수정이 포함된 버전에서는 패치 없는 설치와 실행을 검증한다.
+- **범위·예외** — OpenNext 1.21.2에서 [정식 수정](https://github.com/opennextjs/opennextjs-cloudflare/pull/1356)을 확인해 이 패치를 제거했다.
 - **검증 상태** — [2026-10-09 검증 기록](validation/next164-upgrade-2026-10-09.json)에서 패치 후 Worker 검사 17건이 통과했다.
+
+### Windows에서 Next 빌드 후 Worker 패키징이 중단되는 경우
+
+- Next.js 16.5.3이 만든 `pg` 디렉터리 정션을 OpenNext AWS 4.3.1이 일반 심볼릭 링크로 복사하다가 `EPERM`이 발생했다.
+  기존 절대 경로를 그대로 쓰면 `.next/standalone`에서 Node용 파일만 찾아 `pg-cloudflare`를 해석하지 못했다.
+- [정션 패치](../patches/@opennextjs__aws@4.3.1.patch)는 Windows에서 standalone 내부를 가리키는 디렉터리 링크만 Worker 출력 쪽으로 연결한다.
+  [검증 기록](NEXT16_5_UPGRADE_RESULT_2026-12-27.md)에서 새로 설치한 뒤 전체 빌드와 workerd 응답 22건을 확인했다.
+  상위 버전에서 같은 처리를 지원하면 패치와 등록을 함께 제거하고 Windows에서 다시 검증한다.
 
 ### 전용 DB에 빌드용 글이 이미 있는 경우
 
