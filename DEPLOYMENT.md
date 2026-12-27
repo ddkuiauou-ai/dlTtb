@@ -19,14 +19,14 @@
 ## 로컬 검증
 
 [공통 지침](AGENTS.md)에 따라 로컬 스크립트는 Bun으로 호출한다.
-Node 실행 환경과 패치가 포함된 pnpm 설치·CI는 유지한다. 의존성이 준비돼 있으면 설치를 생략한다.
+Node 실행 환경과 CI의 pnpm 고정 버전을 유지한다. 의존성이 준비돼 있으면 설치를 생략한다.
 
 ```sh
 nvm use
 node --version # v24.19.0
 bun --version
-pnpm --version # 12.9.1
-pnpm install --frozen-lockfile
+pnpm --version # 12.31.0
+bun install --frozen-lockfile --no-save
 ```
 
 Next 빌드는 PostgreSQL 데이터를 조회하며 홈 데이터 쿼리는 노출 기록을 쓸 수 있다. 테스트에서는 업무 `.env`를 복사하지 않고 별도의 로컬 fixture DB와 환경을 사용한다. `build:data`도 실제 데이터 생산 명령이므로 검증 환경을 확인한 후 실행한다. `POSTGRES_*`와 `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`는 빌드 환경에 필요하며, `NEXT_PUBLIC_*`는 빌드 시 브라우저 코드에 들어간다.

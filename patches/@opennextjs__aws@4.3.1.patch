@@ -1,0 +1,19 @@
+diff --git a/dist/build/copyTracedFiles.js b/dist/build/copyTracedFiles.js
+--- a/dist/build/copyTracedFiles.js
++++ b/dist/build/copyTracedFiles.js
+@@ -236,7 +236,14 @@
+         }
+         if (symlink) {
+             try {
+-                symlinkSync(symlink, to);
++                // Next uses absolute directory junctions on Windows. Keep their
++                // targets inside the copied bundle so workerd exports resolve.
++                if (process.platform === "win32" && symlink.startsWith(standaloneDir + path.sep) && statSync(from).isDirectory()) {
++                    const target = path.join(outputDir, path.relative(standaloneDir, symlink));
++                    symlinkSync(target, to, "junction");
++                } else {
++                    symlinkSync(symlink, to);
++                }
+             }
+             catch (e) {
+                 if (e.code !== "EEXIST") {
