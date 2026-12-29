@@ -6,6 +6,8 @@ import { HomePostLinks } from "@/context/home-post-links";
 import { getMainPagePosts, getSites } from "@/lib/queries";
 import { previewFeed } from "@/lib/preview-feed";
 import { getHomeSections } from "@/lib/home-sections";
+import DiscoveryHome from "@/components/discovery-home";
+import { currentEdition } from "@/lib/discovery/server";
 import type { Range } from "@/lib/types";
 
 export const metadata: Metadata = {
@@ -13,6 +15,8 @@ export const metadata: Metadata = {
 };
 
 export default async function Home() {
+  const edition = await currentEdition();
+  if (edition) return <DiscoveryHome edition={edition}/>;
   const selectedRange: Range = "24h";
 
   const perSiteCap = 3;
@@ -36,7 +40,6 @@ export default async function Home() {
             title="급상승 (최근 3시간 급상승)"
             compact={{ title: '급상승', period: '최근 3시간 반응 기준', singleColumnRows: 2 }}
             range="3h"
-            perSiteCap={perSiteCap}
             layout="grid"
             mode="ranked"
             initialPosts={rising}
@@ -53,7 +56,6 @@ export default async function Home() {
             title="지금 주목 (선택한 범위 랭킹)"
             compact={{ title: '지금 주목', period: '최근 24시간', singleColumnRows: 1 }}
             range={selectedRange}
-            perSiteCap={perSiteCap}
             layout="grid"
             mode="ranked"
             initialPosts={spotlight}
@@ -72,7 +74,6 @@ export default async function Home() {
               title="오늘의 이슈 (24시간 이슈 묶음)"
               compact={{ title: '오늘의 이슈', period: '최근 24시간' }}
               range="24h"
-              perSiteCap={perSiteCap}
               layout="grid"
               mode="ranked"
               initialPosts={todayClusters}
@@ -86,7 +87,6 @@ export default async function Home() {
               title="이번주 (1주 이슈 묶음)"
               compact={{ title: '이번 주', period: '최근 7일' }}
               range="1w"
-              perSiteCap={perSiteCap}
               layout="grid"
               mode="ranked"
               initialPosts={weekClusters}
@@ -101,7 +101,6 @@ export default async function Home() {
             title="최신"
             compact={{ title: '최신', period: '24시간 · 작성순' }}
             range={selectedRange}
-            perSiteCap={perSiteCap}
             layout="list"
             mode="fresh"
             initialPosts={fresh}

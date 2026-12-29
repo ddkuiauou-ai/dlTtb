@@ -9,6 +9,7 @@ import fs from "fs";
 import path from "path";
 import { db } from "../lib/db";
 import { hydratePosts } from "../lib/queries";
+import { timelineCard } from "../lib/timeline-card";
 import { sql } from "drizzle-orm";
 import { createHomeFeedManifest, createHomeFeedStagingDirectory, publishHomeFeedGeneration } from "./utils/home-feed-generation";
 
@@ -54,7 +55,7 @@ async function buildGlobalPages(excludeIds: Set<string>, outputDirectory: string
 
     const filtered = await hydratePosts(ids.filter(id => !excludeIds.has(id)));
     if (filtered.length === 0) continue;
-    const payload = { page, pageSize: PAGE_SIZE, range: RANGE, section: SECTION, generatedAt, posts: filtered };
+    const payload = { page, pageSize: PAGE_SIZE, range: RANGE, section: SECTION, generatedAt, posts: filtered.map(timelineCard) };
     atomicWriteJson(path.join(outputDirectory, `page-${page}.json`), payload);
     filtered.forEach(post => excludeIds.add(post.id));
     page += 1;

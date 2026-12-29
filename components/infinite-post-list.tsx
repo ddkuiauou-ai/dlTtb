@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useRef, useState, useCallback, useMemo, useLayoutEffect } from "react";
+import { AdSlot, FeedSuggestion, slotHeight, useDiscoveryInserts, type Suggestion } from "./discovery-inserts";
 import { PostCard } from "@/components/post-card";
 import { observeHomeCard } from "@/lib/home-exposure";
 import { canPrefetchFeedMedia } from "@/lib/home-reader-data";
@@ -66,11 +67,14 @@ type LoadResult = FeedPage | { status: 'missing' } | { status: 'error' };
 
 type PendingFeedScrollRef = React.MutableRefObject<(() => void) | null>;
 
-function setFeedPageInUrl(page: number | undefined) {
+function setFeedPageInUrl(page: number | undefined, section?: string) {
   if (!page || !Number.isFinite(page)) return;
   const url = new URL(window.location.href);
   const value = page > 1 ? String(page) : null;
   if (url.searchParams.get("page") === value) return;
+  // A late scroll-end must not replace history during a pending issue
+  // navigation. Next treats replaceState as a new navigation on this route.
+  if (section && readRestore(section).should) return;
   if (value) url.searchParams.set("page", value);
   else url.searchParams.delete("page");
   try {
@@ -243,6 +247,7 @@ function useFeedReaderReturn(
 
 // --- Restore Hook (extract) ---
 function useRestoreFromDetail(params: {
+  insertPositions: ReadonlyMap<string, number>;
   storageKeyPrefix: string | undefined;
   initialPage: number;
   colsRef: React.RefObject<number>;
@@ -265,6 +270,7 @@ function useRestoreFromDetail(params: {
     initialPage,
     colsRef,
     layoutReady,
+    insertPositions,
     virtualizer,
     loadMore,
     hasMoreRef,
@@ -378,7 +384,11 @@ function useRestoreFromDetail(params: {
         }
 
         // 앵커 id가 목록에 들어올 때까지(필요시 더 로드)
-        if (anchorId) {
+        const insertIndex = anchorId ? insertPositions.get(anchorId) : undefined;
+        if (anchorId && insertIndex === undefined) {
+          // An expired suggestion does not have a JSON position. If it has
+          // left this edition, keep the saved viewport without paging to the end.
+          if (restore.viewport?.suggestion && !postIdToPageNumRef.current.has(anchorId)) return;
           let guard = 0;
           while (!postIdToPageNumRef.current.has(anchorId) && hasMoreRef.current && guard < 50) {
             checkActive();
@@ -396,7 +406,7 @@ function useRestoreFromDetail(params: {
           let rowIndex = -1;
           for (let i = 0; i < 60; i++) {
             checkActive();
-            const idx = visiblePostsRef.current.findIndex((p) => p.id === anchorId);
+            const idx = insertIndex ?? visiblePostsRef.current.findIndex((p) => p.id === anchorId);
             const candidateRow = Math.floor(idx / colsRef.current);
             if (idx >= 0 && candidateRow < virtualizer.options.count) {
               rowIndex = candidateRow;
@@ -408,12 +418,16 @@ function useRestoreFromDetail(params: {
           if (rowIndex < 0) return;
           const cardId = `post-${anchorId}`;
           if (!findFeedAnchorElement(rootRef.current, cardId)) {
-            const reached = await new Promise<boolean>((resolve) => {
-              cancelRowScroll = scrollToFeedRow(virtualizer, rowIndex, pendingScrollRef, resolve);
-              if (!cancelRowScroll) resolve(false);
-            });
+            // The last row of the current JSON page cannot align to the
+            // viewport top before the next page adds height. Its DOM anchor
+            // is sufficient to prime that page, even if scrolling is clamped.
+            cancelRowScroll = scrollToFeedRow(virtualizer, rowIndex, pendingScrollRef);
+            for (let frame = 0; frame < 60 && !findFeedAnchorElement(rootRef.current, cardId); frame++) {
+              checkActive();
+              await waitFrames(1);
+            }
+            cancelRowScroll?.();
             checkActive();
-            if (!reached) return;
           }
 
           // Wait for the rendered card before correcting its viewport position.
@@ -440,11 +454,19 @@ function useRestoreFromDetail(params: {
             const root = rootRef.current;
             const anchorEl = findFeedAnchorElement(root, cardId);
             if (root && anchorEl && 'ResizeObserver' in window) {
+              // Observing a node also queues an initial callback. Appending
+              // below the card may resize the root, too. Neither event should
+              // pull the user back after focus or script moved the viewport.
+              const documentTop = () => window.scrollY + anchorEl.getBoundingClientRect().top;
+              let lastTop = documentTop();
               const ro = new ResizeObserver(() => {
                 if (isCancelled() || layoutAnchoringRef.current) return;
                 if (lateFrame) cancelAnimationFrame(lateFrame);
                 lateFrame = requestAnimationFrame(() => {
                   if (isCancelled() || layoutAnchoringRef.current || !rootRef.current?.contains(anchorEl)) return;
+                  const nextTop = documentTop();
+                  if (Math.abs(nextTop - lastTop) < 0.5) return;
+                  lastTop = nextTop;
                   alignCard();
                 });
               });
@@ -461,7 +483,10 @@ function useRestoreFromDetail(params: {
 
           // 복원 완료 후 URL의 ?page=를 앵커 카드의 JSON 페이지로 정규화
           checkActive();
-          if (anchorId) setFeedPageInUrl(postIdToPageNumRef.current.get(anchorId));
+          if (anchorId) {
+            const owner = insertIndex === undefined ? anchorId : visiblePostsRef.current[insertIndex]?.id;
+            setFeedPageInUrl(postIdToPageNumRef.current.get(owner));
+          }
         }
       } finally {
         if (!cancelled) {
@@ -575,13 +600,15 @@ type VirtualFeedRowProps = Pick<ListVirtualizedFeedProps,
   cols: number;
   measure: React.RefCallback<HTMLDivElement>;
   pageByPost: ReadonlyMap<string, number>;
+  insert?: Suggestion;
+  ad?: boolean;
 };
 
 // TanStack writes each measured row's position and the container height.
 // Rows that stay in range can retain their content as the window moves.
 const VirtualFeedRow = memo(function VirtualFeedRow({
   index, cols, measure, visiblePosts, layout, compact, usePostReader,
-  readPostIds, pageByPost, initialPage, storageKeyPrefix,
+  readPostIds, pageByPost, initialPage, storageKeyPrefix, insert, ad,
 }: VirtualFeedRowProps) {
   const start = index * cols;
   const posts = visiblePosts.slice(start, start + cols);
@@ -624,13 +651,16 @@ const VirtualFeedRow = memo(function VirtualFeedRow({
           );
         })}
       </div>
+      {insert && <FeedSuggestion item={insert} page={pageByPost.get(posts[posts.length - 1].id) ?? initialPage}
+        storageKeyPrefix={storageKeyPrefix} isRead={readPostIds.has(insert.post.id)} usePostReader={usePostReader} />}
+      {ad && <AdSlot after={start + cols} />}
       {compact ? (start + cols < visiblePosts.length && <div className="h-px bg-border" aria-hidden />) : <div className="h-4" aria-hidden />}
     </div>
   );
 }, (a, b) => {
   // A page append replaces the posts array but changes only the last row
   // (a partial row or its separator). Keep previously mounted rows intact.
-  if (a.index !== b.index || a.cols !== b.cols || a.layout !== b.layout || a.compact !== b.compact ||
+  if (a.index !== b.index || a.insert !== b.insert || a.ad !== b.ad || a.cols !== b.cols || a.layout !== b.layout || a.compact !== b.compact ||
       a.measure !== b.measure || a.pageByPost !== b.pageByPost || a.readPostIds !== b.readPostIds ||
       a.usePostReader !== b.usePostReader || a.initialPage !== b.initialPage || a.storageKeyPrefix !== b.storageKeyPrefix) return false;
   if (a.visiblePosts === b.visiblePosts) return true;
@@ -720,7 +750,8 @@ function ListVirtualizedFeed({
   }, [compact]);
 
   const effectiveLayout = cardLayoutOverride ?? layout;
-  const rowLayoutKey = `${compact ? 'compact' + previewHeight : effectiveLayout}|${cols}|${containerWidth}`;
+  const inserts = useDiscoveryInserts();
+  const rowLayoutKey = `${inserts.key}|${compact ? 'compact' + previewHeight : effectiveLayout}|${cols}|${containerWidth}`;
   const estimateCacheRef = useRef<{ key: string; size: number } | null>(null);
 
   useLayoutEffect(() => {
@@ -767,8 +798,11 @@ function ListVirtualizedFeed({
     visiblePosts.forEach((post, index) => {
       if (activePreviewIds.has(post.id)) rows.add(Math.floor(index / cols));
     });
+    for (const [id, position] of inserts.positions) {
+      if (position < visiblePosts.length && activePreviewIds.has(id)) rows.add(Math.floor(position / cols));
+    }
     return Array.from(rows);
-  }, [activePreviewIds, visiblePosts, cols]);
+  }, [activePreviewIds, visiblePosts, cols, inserts]);
   const estimateRowSize = useCallback(() => {
     // Match the compact card's two 9px paddings and the 1px separator.
     if (compact) return previewHeight + 2 * 9 + 1;
@@ -869,6 +903,12 @@ function ListVirtualizedFeed({
   const feedPosition = useFeedScrollMargin(rootRef, windowScrollMargin, restoringRef, layoutAnchoringRef, pendingScrollRef);
   const { margin: effectiveScrollMargin, ready: positionReady, anchorRef, userIntentRef, captureAnchor } = feedPosition;
   const getItemKey = useCallback((row: number) => visiblePosts[row * cols]?.id ?? row, [visiblePosts, cols]);
+  const estimateWithInsert = useCallback((row: number) => {
+    const base = estimateRowSize();
+    const count = (row + 1) * cols;
+    if (inserts.hasSlot(count)) return base + slotHeight;
+    return inserts.after.has(count) ? base * 2 + 33 : base;
+  }, [cols, estimateRowSize, inserts]);
   const virtualizer = useWindowVirtualizer({
     directDomUpdates: true,
     directDomUpdatesMode: compact ? 'position' : 'transform',
@@ -876,7 +916,7 @@ function ListVirtualizedFeed({
     // Let React schedule new rows without blocking the scroll event.
     useFlushSync: !compact,
     count: rowCount,
-    estimateSize: estimateRowSize,
+    estimateSize: estimateWithInsert,
     overscan: bufferMetrics.overscanRows,
     // Keep unmeasured compact rows at a stable estimate. Reapplying the last
     // photo row's height to the entire unseen prefix shifts the viewport on append.
@@ -936,6 +976,9 @@ function ListVirtualizedFeed({
     // allocate an ID array and index for the entire scroll history.
     const previousIds = previousPosts.map(post => post.id);
     const idToIndex = new Map(visiblePosts.map((post, index) => [post.id, index]));
+    for (const [id, index] of inserts.positions) {
+      if (index < visiblePosts.length) idToIndex.set(id, index);
+    }
     const survivingId = findSurvivingFeedAnchor(previousIds, idToIndex, previousAnchor?.id.replace(/^post-/, '') ?? null);
     const index = survivingId === null ? undefined : idToIndex.get(survivingId);
     const intent = userIntentRef.current;
@@ -944,7 +987,7 @@ function ListVirtualizedFeed({
       measureLayout();
       return;
     }
-    const anchor = { id: `post-${visiblePosts[index].id}`, top: previousAnchor.top };
+    const anchor = { id: `post-${survivingId}`, top: previousAnchor.top };
     const row = Math.floor(index / Math.max(1, cols));
     pendingLayoutAnchorRef.current = { ...anchor, intent };
     layoutAnchoringRef.current = true;
@@ -986,7 +1029,7 @@ function ListVirtualizedFeed({
       cancelRowScroll?.();
       cancelAnimationFrame(frame);
     };
-  }, [anchorRef, captureAnchor, cols, compact, containerWidth, positionReady, restoringRef, rootRef, rowLayoutKey, userIntentRef, virtualizer, visiblePosts]);
+  }, [anchorRef, captureAnchor, cols, compact, containerWidth, positionReady, restoringRef, rootRef, rowLayoutKey, userIntentRef, virtualizer, visiblePosts, inserts]);
 
   useEffect(() => () => {
     layoutAnchoringRef.current = false;
@@ -995,30 +1038,6 @@ function ListVirtualizedFeed({
 
   const items = virtualizer.getVirtualItems();
   const layoutReady = positionReady && containerWidth > 0;
-
-  // Recheck the committed range after each batch, even if duplicates or a
-  // filter advanced the page without adding any visible rows.
-  const viewportEnd = virtualizer.range?.endIndex;
-  const isScrolling = virtualizer.isScrolling;
-  useEffect(() => {
-    if (!layoutReady || restoringRef.current || isFetching || isFetchingRef.current) return;
-    if (!enablePaging || !hasMore || viewportEnd == null) return;
-    // Only extend the buffer during a scroll. Narrowing the community filter
-    // at the top can otherwise append two pages before the first interaction.
-    // The home sections can span several screens above row zero. Use that
-    // travel time so a late page doesn't mount a full buffer in one frame.
-    const lead = compact && (viewportEnd > 0 || isScrolling) && (virtualizer.scrollOffset ?? 0) > 0 && canPrefetchFeedMedia()
-      ? Math.ceil(bufferMetrics.overscanRows * cols / 2) : 0;
-    if (rowCount - 1 - viewportEnd > bufferMetrics.loadAheadRows + lead) return;
-
-    const prev = lastLoadTriggerRef.current;
-    if (prev.rowCount === rowCount && prev.page === page) return;
-    lastLoadTriggerRef.current = { rowCount, page };
-    void loadMore();
-  }, [
-    viewportEnd, isScrolling, rowCount, layoutReady, page, isFetching, enablePaging, hasMore, loadMore,
-    compact, cols, virtualizer, bufferMetrics.loadAheadRows, bufferMetrics.overscanRows, restoringRef, lastLoadTriggerRef, isFetchingRef,
-  ]);
 
   useEffect(() => {
     let prev: ScrollRestoration | null = null;
@@ -1051,6 +1070,7 @@ function ListVirtualizedFeed({
   }, [hasMoreRef, loadMore, rootRef]);
 
   useRestoreFromDetail({
+    insertPositions: inserts.positions,
     storageKeyPrefix,
     initialPage,
     colsRef,
@@ -1184,21 +1204,48 @@ function ListVirtualizedFeed({
     };
   }, [enablePaging, layoutReady, loadMore, virtualizer, restoringRef, rootRef, urlBootstrapDoneRef, pageRef, hasMoreRef, ensureReturnSpace, postIdToPageNumRef, userIntentRef, visiblePostsRef]);
 
+  // Reserve the restore or URL target first. Otherwise an ordinary page request
+  // can start on the initial viewport, change batch size during restoration and
+  // immediately start another batch when scroll correction finishes.
+  // Recheck the committed range after each batch, even if duplicates or a
+  // filter advanced the page without adding any visible rows.
+  const viewportEnd = virtualizer.range?.endIndex;
+  const isScrolling = virtualizer.isScrolling;
+  useEffect(() => {
+    if (!layoutReady || restoringRef.current || isFetching || isFetchingRef.current) return;
+    if (!enablePaging || !hasMore || viewportEnd == null) return;
+    // Only extend the buffer during a scroll. Narrowing the community filter
+    // at the top can otherwise append two pages before the first interaction.
+    // The home sections can span several screens above row zero. Use that
+    // travel time so a late page doesn't mount a full buffer in one frame.
+    const lead = compact && (viewportEnd > 0 || isScrolling) && (virtualizer.scrollOffset ?? 0) > 0 && canPrefetchFeedMedia()
+      ? Math.ceil(bufferMetrics.overscanRows * cols / 2) : 0;
+    if (rowCount - 1 - viewportEnd > bufferMetrics.loadAheadRows + lead) return;
+
+    const prev = lastLoadTriggerRef.current;
+    if (prev.rowCount === rowCount && prev.page === page) return;
+    lastLoadTriggerRef.current = { rowCount, page };
+    void loadMore();
+  }, [
+    viewportEnd, isScrolling, rowCount, layoutReady, page, isFetching, enablePaging, hasMore, loadMore,
+    compact, cols, virtualizer, bufferMetrics.loadAheadRows, bufferMetrics.overscanRows, restoringRef, lastLoadTriggerRef, isFetchingRef,
+  ]);
+
   // A fast scroll can jump over every page start. Use the measured row at
   // the reading line once scrolling settles, without observing recycled nodes.
   useEffect(() => {
     if (!enablePaging || !layoutReady || isScrolling || restoringRef.current || layoutAnchoringRef.current) return;
     const readingLine = window.scrollY + Math.round(window.innerHeight * 0.18);
     if (readingLine < effectiveScrollMargin) {
-      setFeedPageInUrl(1);
+      setFeedPageInUrl(1, storageKeyPrefix);
       return;
     }
     const row = items.find(item => item.end > readingLine);
     if (!row) return;
     const last = Math.min((row.index + 1) * cols, visiblePosts.length) - 1;
     const post = visiblePosts[last];
-    if (post) setFeedPageInUrl(postIdToPageNumRef.current.get(post.id));
-  }, [enablePaging, layoutReady, isScrolling, restoringRef, effectiveScrollMargin, items, cols, visiblePosts, postIdToPageNumRef]);
+    if (post) setFeedPageInUrl(postIdToPageNumRef.current.get(post.id), storageKeyPrefix);
+  }, [enablePaging, layoutReady, isScrolling, restoringRef, effectiveScrollMargin, items, cols, visiblePosts, postIdToPageNumRef, storageKeyPrefix]);
 
   return (
     <div ref={rootRef} data-virtual-feed data-scroll-margin={effectiveScrollMargin} data-layout-ready={layoutReady}>
@@ -1211,6 +1258,8 @@ function ListVirtualizedFeed({
           <VirtualFeedRow
             key={key}
             index={index}
+            insert={(index + 1) * cols <= visiblePosts.length ? inserts.after.get((index + 1) * cols) : undefined}
+            ad={(index + 1) * cols <= visiblePosts.length && inserts.hasSlot((index + 1) * cols)}
             cols={cols}
             measure={virtualizer.measureElement}
             visiblePosts={visiblePosts}

@@ -1,8 +1,16 @@
 # 홈 최신 피드의 SSR·후속 JSON 계약
 
-`seedPolicy: "live-seed-dedupe"`인 홈 manifest는 다음 계약을 사용한다.
+[발행 홈](../components/discovery-home.tsx)은 [편성](discovery.md)의 최신 첫 36건을 전달한다. 상단·중간 추천과 그 묶음에서 제외할 글은 `omit`에 둔다. 추천과 시험용 광고 자리는 기존 가상 행과 함께 측정하며 최신 글의 ID나 페이지 번호를 차지하지 않는다.
 
-- 여기서 SSR seed는 서버가 만든 첫 목록이다. 개발 중에는 요청 시 조회하고, [Workers 배포](../DEPLOYMENT.md)에서는 빌드 시 사전 생성한다. 상단 섹션 선정과 순차 중복 제외를 반영하므로 JSON 생성 시 같은 seed를 추측하지 않는다.
+| 사용 경로 | 첫 목록과 후속 페이지 |
+| --- | --- |
+| 로컬 편성 | `.mobom/local/current.json`과 같은 세대에 저장한 2페이지 이후 목록을 [개발 API](../app/api/discovery/[file]/route.ts)로 읽는다. |
+| 공개 편성 | 공개 빌드의 첫 목록에 `/data/home/v1/24h/fresh`의 후속 후보를 이어 붙인다. |
+| 편성 파일이 없는 기존 개발 홈 | 요청 시 첫 목록을 조회한다. 준운영 키를 쓰면 [미리보기 API](../app/api/preview-feed/[section]/[range]/[file]/route.ts)를 사용한다. |
+
+`seedPolicy: "live-seed-dedupe"`인 공개 홈 manifest는 다음 계약을 사용한다.
+
+- 여기서 SSR seed는 서버가 만든 첫 목록이다. [Workers 배포](../DEPLOYMENT.md)에서는 빌드 시 사전 생성한다. 상단 섹션 선정과 순차 중복 제외를 반영하므로 JSON 생성 시 같은 seed를 추측하지 않는다.
 - 홈의 정적 후속 파일은 `24h/fresh`만 생성한다. 첫 목록과 후속 글의 [사진 주소와 측정값](agent-rules/data.md#목록-사진)은 같은 규칙을 사용한다.
 - JSON은 추정 seed를 제외하지 않은 최신 후보를 page 2부터 `MAX_PAGES` 한도까지 담는다. 실제 첫 목록 ID와 실제 상단 섹션의 제외 ID는 클라이언트가 제거한다. 처음 몇 JSON 페이지가 전부 중복이어도 다음 페이지에 새 글이 있을 수 있다.
 - SSR 첫 목록과 후속 JSON이 완전히 같은 DB snapshot이라는 보장은 없다. `generatedAt`은 준비·공개한 JSON 세대를 식별하며 각 후속 페이지와 manifest가 일치해야 한다.

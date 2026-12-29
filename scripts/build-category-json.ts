@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { timelineCard } from "../lib/timeline-card";
 import fs from "fs";
 import path from "path";
 import { getPostsByCategory, getAllPosts, getPostsWithVideo, getPostsByYouTube } from "../lib/queries";
@@ -65,7 +66,7 @@ async function buildCategory(category: string, range: Range) {
         pageSize: PAGE_SIZE,
         category,
         range,
-        posts,
+        posts: posts.map(timelineCard),
       });
       console.log(`Wrote ${filePath}`);
       totalPosts += posts.length;

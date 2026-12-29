@@ -2,6 +2,7 @@ import "dotenv/config";
 import fs from "fs";
 import path from "path";
 import { getAllPosts } from "../lib/queries";
+import { timelineCard } from "../lib/timeline-card";
 import { Range, ALL_RANGES } from "../lib/types";
 import { manifestFsPathForBaseFromPublic } from "./utils/manifest";
 
@@ -64,7 +65,7 @@ async function buildAllPosts(range: Range) {
         page,
         pageSize: PAGE_SIZE,
         range,
-        posts,
+        posts: posts.map(timelineCard),
       });
       console.log(`Wrote ${filePath}`);
       paginatedPostsCount += posts.length;

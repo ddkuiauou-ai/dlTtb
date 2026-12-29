@@ -1,6 +1,6 @@
 import InfinitePostList from "@/components/infinite-post-list";
 import HomeIssueGrid from "@/components/home-issue-grid";
-import { Info } from "lucide-react";
+import { Flame, Info, Layers3 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import ClientRandomClamp from "@/components/client-random-clamp";
 import { PostListProvider } from "@/context/post-list-context";
@@ -8,9 +8,8 @@ import type { Range, Post } from "@/lib/types";
 
 interface PostGridProps {
   title: string;
-  compact?: { title: string; period: string; singleColumnRows?: number };
+  compact?: { title: string; period: string; singleColumnRows?: number; accent?:"feature"|"spread" };
   range?: Range; // 시간 필터
-  perSiteCap?: number;                // 사이트 캡
   layout?: "list" | "grid";
   mode?: "ranked" | "fresh";          // 선정 기준
   /**
@@ -41,7 +40,6 @@ export default function PostGrid({
   title,
   compact,
   range = "24h",
-  perSiteCap = 6,
   layout = "grid",
   mode = "ranked",
   initialPosts,
@@ -87,7 +85,9 @@ export default function PostGrid({
   const storageKey = `${title} [${defaultSection}|${effectiveRange}]`;
   const [, heading, rangeNote] = /^(.*) \(([^()]+)\)$/.exec(displayTitle) ?? ['', displayTitle];
   const compactHeading = compact ? (
-    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      {compact.accent==="feature" && <Flame aria-hidden size={19} className="text-orange-600" />}
+      {compact.accent==="spread" && <Layers3 aria-hidden size={19} className="text-teal-700 dark:text-teal-300" />}
       <h2 className="text-[17px] leading-snug font-bold tracking-tight text-foreground">{compact.title}</h2>
       <span className="text-xs font-medium text-muted-foreground">{compact.period}</span>
     </div>

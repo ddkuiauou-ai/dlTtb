@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowUpRight, ChevronLeft } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { MobomLogo } from "@/components/mobom-logo";
 import { Button } from "@/components/ui/button";
 import { getHomeReaderEntry, isHomeReaderPostId } from "@/lib/home-reader";
@@ -105,9 +105,6 @@ function Reader({ postId, visit }: { postId: string | null; visit: string | null
     return () => controller.abort();
   }, [postId, visit, attempt]);
 
-  const originalUrl = state.status === "ready" ? state.article.originalUrl
-    : state.originalUrl;
-
   return (
     <div data-home-reader className="min-h-screen bg-background">
       <header className="sticky top-0 z-40 border-b bg-background">
@@ -129,23 +126,6 @@ function Reader({ postId, visit }: { postId: string | null; visit: string | null
           <span aria-label="모봄" className="inline-flex items-center text-foreground">
             <MobomLogo size={25} pause />
           </span>
-          {originalUrl && (
-            <Button asChild variant="outline" size="sm" className="min-h-11 justify-self-end gap-1 px-2 sm:px-3">
-              <a
-                href={originalUrl}
-                rel="noopener noreferrer"
-                onClick={(event) => {
-                  if (state.status === "ready" || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                  if (!postId || !getHomeReaderEntry(postId, visit)) return;
-                  // An in-flight or failed reader should not become an extra Back step.
-                  event.preventDefault();
-                  window.location.replace(originalUrl);
-                }}
-              >
-                원문 보기 <ArrowUpRight aria-hidden="true" className="size-3.5" />
-              </a>
-            </Button>
-          )}
         </div>
       </header>
 

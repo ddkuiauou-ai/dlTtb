@@ -432,12 +432,14 @@ for (const exhausted of [false, true]) {
 }
 
 test('closing the actual modal clears the detail return marker', async ({ page }) => {
-  await page.route('**/data/posts/v1/fixture-*.json*', route => route.fulfill({ json: { id: 'fixture-normal-001', title: '검증 상세 글', timestamp: '2026-10-05T00:00:00Z', embeds: [], categories: [], keywords: [], contentHtml: '<p>합성 상세 내용</p>' } }));
+  await page.route('**/data/posts/v1/fixture-*.json*', route => route.fulfill({ json: { id: 'fixture-normal-001', title: '검증 상세 글', url: 'https://example.invalid/fixture/1', timestamp: '2026-10-05T00:00:00Z', embeds: [], categories: [], keywords: [], contentHtml: '<p>합성 상세 내용</p>' } }));
   await page.route('**/data/keywords/manifest.json*', route => route.fulfill({ json: {} }));
   await page.goto('/test-feed?top=629', { waitUntil: 'networkidle' });
   await assertCoverage(page);
   await page.getByRole('button', { name: '검증 모달 열기', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('합성 상세 내용')).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('link', { name: /원문|원본 게시글/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('returnFromPost-fixture-normal-false-2/latest'))).toBeNull();

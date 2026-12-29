@@ -57,24 +57,9 @@ export function FeedControls({
                 const ce = e as CustomEvent<{ key: string; total: number; read: number; unread: number }>;
                 const d = ce.detail;
                 if (!d) return;
-                if (metricsKey && d.key !== metricsKey) {
-                    if (process.env.NODE_ENV !== 'production') {
-                        // eslint-disable-next-line no-console
-                        console.log('[FeedControls] metrics event', {
-                            incomingKey: d.key, expectKey: metricsKey,
-                            total: d.total, read: d.read, unread: d.unread
-                        });
-                    }
-                    return;
-                }
+                if (metricsKey && d.key !== metricsKey) return;
 
-                if (lastRxRef.current && lastRxRef.current.total === d.total && lastRxRef.current.read === d.read && lastRxRef.current.unread === d.unread) {
-                    if (process.env.NODE_ENV !== 'production') {
-                        // eslint-disable-next-line no-console
-                        console.log('[FeedControls] metrics unchanged, skip');
-                    }
-                    return;
-                }
+                if (lastRxRef.current && lastRxRef.current.total === d.total && lastRxRef.current.read === d.read && lastRxRef.current.unread === d.unread) return;
                 lastRxRef.current = { total: d.total, read: d.read, unread: d.unread };
                 if (rxRafRef.current != null) cancelAnimationFrame(rxRafRef.current);
                 rxRafRef.current = requestAnimationFrame(() => {

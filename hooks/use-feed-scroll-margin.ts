@@ -107,6 +107,12 @@ export function useFeedScrollMargin(
 
     const onUserIntent = (event: Event) => {
       if (event instanceof KeyboardEvent && !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) return;
+      // A layout control can be pressed while a column change is still being
+      // measured. Preserve the same anchor across both layout changes. Wheel,
+      // touch and scroll keys must still be able to cancel the correction.
+      if (layoutAnchoringRef.current && (event.type === 'pointerdown' || event.type === 'mousedown') &&
+          event instanceof MouseEvent && event.button === 0 && event.target instanceof Element &&
+          event.target.closest('button')) return;
       userIntentRef.current += 1;
       pendingScrollRef.current?.();
     };

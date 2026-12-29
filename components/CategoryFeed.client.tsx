@@ -1,21 +1,22 @@
 'use client';
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { FeedControls } from "@/components/feed-controls";
 import InfinitePostList from "@/components/infinite-post-list";
 import { PostListProvider } from "@/context/post-list-context";
 import type { ReadFilter, ViewMode } from "@/lib/feed-prefs";
 import { getManifest } from "@/lib/idb-cache";
+import { keywordJsonBase } from "@/lib/keyword-path";
 import { ALL_RANGES, type Post, type Range } from "@/lib/types";
 
-interface CategoryFeedProps {
+type CategoryFeedProps = {
   initialPosts: Post[];
-  category: string;
-  categoryLabel: string;
   initialRange: Range;
-  preview?: boolean;
-}
+} & (
+  | { category: string; categoryLabel: string; preview?: boolean; keyword?: never }
+  | { keyword: string; category?: never; categoryLabel?: never; preview?: never }
+);
 
 type PageResult = { base: string; posts: Post[] | null };
 
@@ -29,19 +30,34 @@ async function loadFirstPage(base: string, signal: AbortSignal): Promise<Post[]>
 
   const data: { posts?: unknown } | null = await response.json();
   if (!Array.isArray(data?.posts) || data.posts.some(post => !post || typeof post.id !== 'string' || !post.id)) {
-    throw new Error('Invalid category feed page');
+    throw new Error('Invalid feed page');
   }
   return data.posts;
 }
 
-export default function CategoryFeed({ initialPosts, category, categoryLabel, initialRange, preview }: CategoryFeedProps) {
-  const searchParams = useSearchParams();
-  const requestedRange = searchParams.get('range');
-  const range = ALL_RANGES.find(value => value === requestedRange) ?? initialRange;
-  const viewMode: ViewMode = searchParams.get('view') === 'grid' ? 'grid' : 'list';
-  const requestedReadFilter = searchParams.get('read');
+export default function CategoryFeed(props: CategoryFeedProps) {
+  // Statically render the default feed. Only the URL-dependent controls need
+  // to wait for hydration when a reader has a saved view or range.
+  return <Suspense fallback={<CategoryContent {...props} />}>
+    <CategoryFromUrl {...props} />
+  </Suspense>;
+}
+
+function CategoryFromUrl(props: CategoryFeedProps) {
+  return <CategoryContent {...props} searchParams={useSearchParams()} />;
+}
+
+function CategoryContent({ initialPosts, category, categoryLabel, keyword, initialRange, preview, searchParams }:
+  CategoryFeedProps & { searchParams?: Pick<URLSearchParams, "get"> }) {
+  const requestedRange = searchParams?.get('range');
+  const title = keyword ?? categoryLabel;
+  // The keyword build publishes only the weekly list.
+  const range = keyword !== undefined ? initialRange : ALL_RANGES.find(value => value === requestedRange) ?? initialRange;
+  const viewMode: ViewMode = searchParams?.get('view') === 'grid' ? 'grid' : 'list';
+  const requestedReadFilter = searchParams?.get('read');
   const readFilter: ReadFilter = requestedReadFilter === 'read' || requestedReadFilter === 'unread' ? requestedReadFilter : 'all';
-  const jsonBase = preview ? `/api/preview-feed/${category}/${range}` : `/data/category/${category}/v1/${range}`;
+  const jsonBase = keyword !== undefined ? keywordJsonBase(keyword, range)
+    : preview ? `/api/preview-feed/${category}/${range}` : `/data/category/${category}/v1/${range}`;
 
   const [result, setResult] = useState<PageResult | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -80,9 +96,10 @@ export default function CategoryFeed({ initialPosts, category, categoryLabel, in
   return (
     <section aria-labelledby="category-title" className="@container/feed min-w-0 space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <h1 id="category-title" className="text-[17px] leading-snug font-bold tracking-tight text-foreground">{categoryLabel}</h1>
+        <h1 id="category-title" className="text-[17px] leading-snug font-bold tracking-tight text-foreground">{title}</h1>
         <FeedControls
           range={range}
+          rangeOrder={keyword !== undefined ? [initialRange] : undefined}
           viewMode={viewMode}
           readFilter={readFilter}
           setRange={handleRangeChange}
@@ -115,7 +132,7 @@ export default function CategoryFeed({ initialPosts, category, categoryLabel, in
             cardLayoutOverride={viewMode}
             threeColAt="xl"
             jsonBase={jsonBase}
-            storageKeyPrefix={`${categoryLabel} [ranked|${range}]`}
+            storageKeyPrefix={keyword !== undefined ? jsonBase : `${categoryLabel} [ranked|${range}]`}
             readFilter={readFilter}
           />
         </PostListProvider>

@@ -1,47 +1,34 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { BrandIcon } from "@/components/brand-icon";
 import { getCommunityName } from "@/lib/community-sites";
-import { prepareReturnFromDetail } from "@/lib/restore-session";
+import { getHomeReaderHttpUrl } from "@/lib/home-reader";
 import {
   ThumbsUp,
   MessageCircle,
   Eye,
-  Share2,
-  Bookmark,
   ArrowLeft,
-  Flag,
 } from "lucide-react";
 import Link from "next/link";
 
 import type { getPostDetail } from "@/lib/queries";
-import { useEffect, useRef } from "react";
-import { cn } from "@/lib/utils";
 import { useKeywordManifest } from "@/hooks/use-keyword-manifest";
 
-interface PostDetailProps {
-  post: Awaited<ReturnType<typeof getPostDetail>> extends infer T
-  ? NonNullable<T>
-  : never;
-  inDialog?: boolean;
-}
+export type ModalArticle = NonNullable<Awaited<ReturnType<typeof getPostDetail>>>;
 
-export function PostDetail({ post, inDialog }: PostDetailProps) {
-  const [upvoted, setUpvoted] = useState(false);
-  const [bookmarked, setBookmarked] = useState(false);
+export function PostDetail({ post, onBack }: { post: ModalArticle; onBack: () => void }) {
   const [copied, setCopied] = useState(false);
-  const router = useRouter();
+  const shareUrl = getHomeReaderHttpUrl(post.url);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const { getKeywordLink } = useKeywordManifest();
 
   const copyShareLink = async () => {
-    const shareUrl = `${window.location.origin}/posts/${post.id}`;
+    if (!shareUrl) return;
     try {
       if (navigator?.clipboard?.writeText) {
         await navigator.clipboard.writeText(shareUrl);
@@ -60,7 +47,6 @@ export function PostDetail({ post, inDialog }: PostDetailProps) {
     }
   };
 
-
   const formatDate = (dateString: string) => {
     const date = new Date(dateString);
     return date.toLocaleDateString("ko-KR", {
@@ -70,10 +56,6 @@ export function PostDetail({ post, inDialog }: PostDetailProps) {
       hour: "2-digit",
       minute: "2-digit",
     });
-  };
-
-  const handleUpvote = () => {
-    setUpvoted(!upvoted);
   };
 
   // Normalize enrichment arrays
@@ -101,18 +83,6 @@ export function PostDetail({ post, inDialog }: PostDetailProps) {
     el.addEventListener('click', handler);
     return () => el.removeEventListener('click', handler);
   }, [post.id]);
-
-  // When landing on the full page with ?goto=comments or #comments, jump to the comments section
-  useEffect(() => {
-    if (inDialog) return;
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const wantsComments = params.get("goto") === "comments" || window.location.hash === "#comments";
-      if (!wantsComments) return;
-      const el = document.getElementById("comments");
-      if (el) el.scrollIntoView({ behavior: "auto", block: "start" });
-    } catch { /* no-op */ }
-  }, [inDialog]);
 
   // Effect to handle cross-origin videos via client-side fetch and blob URL
   useEffect(() => {
@@ -155,7 +125,7 @@ export function PostDetail({ post, inDialog }: PostDetailProps) {
           video.style.opacity = '1';
           video.poster = poster; // Restore original poster
         } catch (error) {
-          console.error(`[Video Fetch Error] Could not load video from ${originalSrc}. This is likely a CORS issue.`, error);
+          console.error("Video preview unavailable", error instanceof Error ? error.name : "error");
           // Indicate the error on the video element itself
           video.style.opacity = '0.2';
           video.poster = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZmZmZiI+PHBhdGggZD0iTTEyIDJDNi40OCA MiAyIDYuNDggMiAxMnM0LjQ4IDEwIDEwIDEwIDEwLTQuNDggMTAtMTBTMTcuNTIgMiAxMiAyem0wIDE4Yy00LjQxIDAtOC0zLjU5LTgtOHMzLjU5LTggOC04IDggMy41OSA4IDh6TTExIDE1aDJ2MmgxMXYtMnpNMT EgN2gydjZoLTF6Ii8+PC9zdmc+'; // Simple error icon
@@ -386,51 +356,12 @@ export function PostDetail({ post, inDialog }: PostDetailProps) {
     };
   }, [post.id, post.imageEnrichments, post.imageEnrichmentUpdatedAt]);
 
-  // Note: previous dev-only overflow logger and runtime image normalization were removed
-  // to reduce complexity. Server-side HTML normalization + CSS handle layout now.
-
   return (
     <div className="space-y-6">
-      {/* Back Button */}
-      {inDialog ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="mb-4"
-          onClick={() => {
-            // In a modal (intercepted route), simply close by navigating back
-            router.back();
-          }}
-        >
-          <ArrowLeft className="h-4 w-4 mr-2" />
-          목록으로 돌아가기
-        </Button>
-      ) : (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="mb-4"
-          onClick={() => {
-            try {
-              const key = sessionStorage.getItem("lastSectionKey/latest") || "";
-              if (key) {
-                prepareReturnFromDetail(key, post.id);
-                const src = sessionStorage.getItem(`sourceUrl-${key}/latest`);
-                if (src) {
-                  router.replace(src);
-                  return;
-                }
-              }
-              router.replace("/");
-            } catch {
-              router.replace("/");
-            }
-          }}
-        >
-          <ArrowLeft className="h-4 w-4 mr-2" />
-          목록으로 돌아가기
-        </Button>
-      )}
+      <Button variant="ghost" size="sm" className="mb-4" onClick={onBack}>
+        <ArrowLeft className="h-4 w-4 mr-2" />
+        목록으로 돌아가기
+      </Button>
 
       {/* Post Header */}
       <Card>
@@ -446,16 +377,7 @@ export function PostDetail({ post, inDialog }: PostDetailProps) {
           </div>
 
           <h1 className="text-2xl md:text-3xl font-bold text-foreground leading-tight">
-            {inDialog ? (
-              <Link
-                href={`/posts/${post.id}`}
-                className="transition-colors hover:text-muted-foreground hover:underline"
-              >
-                {post.title}
-              </Link>
-            ) : (
-              post.title
-            )}
+            {post.title}
           </h1>
 
           <div className="flex items-center justify-between">
@@ -476,38 +398,7 @@ export function PostDetail({ post, inDialog }: PostDetailProps) {
                 </div>
               </div>
             </div>
-
-            <div className="flex items-center gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setBookmarked(!bookmarked)}
-              >
-                <Bookmark
-                  className={`h-4 w-4 ${bookmarked ? "fill-current" : ""}`}
-                />
-              </Button>
-              <Button variant="ghost" size="sm" onClick={copyShareLink} title="링크 복사">                <Share2 className="h-4 w-4" />
-              </Button>
-              <Button variant="ghost" size="sm">
-                <Flag className="h-4 w-4" />
-              </Button>
-            </div>
           </div>
-
-          {/* 원본 링크 */}
-          {post.url && (
-            <div className="mt-2">
-              <a
-                href={post.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs font-medium text-foreground underline underline-offset-2 hover:text-muted-foreground"
-              >
-                원본 게시글 보기 ↗
-              </a>
-            </div>
-          )}
 
           {/* Categories & Tags (LLM Enrichment) */}
           {(categories.length > 0 || tags.length > 0) && (
@@ -526,7 +417,7 @@ export function PostDetail({ post, inDialog }: PostDetailProps) {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs text-muted-foreground">태그</span>
                   {tags.map((t: string | number, idx: number) => (
-                    <Link key={`tag-${idx}`} href={getKeywordLink(String(t))} passHref>
+                    <Link key={`tag-${idx}`} href={getKeywordLink(String(t))}>
                       <span
                         className="inline-flex items-center rounded-full border bg-muted px-2 py-0.5 text-xs text-foreground hover:bg-accent hover:underline"
                       >
@@ -546,68 +437,23 @@ export function PostDetail({ post, inDialog }: PostDetailProps) {
         <CardContent className="p-6">
           <div
             ref={contentRef}
-            className={cn(
-              "reader",
-              inDialog && "reader--dialog"
-            )}
+            className="reader reader--dialog"
             dangerouslySetInnerHTML={{ __html: post.contentHtml || "" }}
           />
         </CardContent>
       </Card>
 
-      {/* Action Buttons */}
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <Button
-                variant={upvoted ? "default" : "outline"}
-                size="sm"
-                onClick={handleUpvote}
-                className="flex items-center gap-2"
-              >
-                <ThumbsUp className="h-4 w-4" />
-                <span>{(post.likeCount ?? 0) + (upvoted ? 1 : 0)}</span>
-              </Button>
-
-              <Button
-                variant="outline"
-                size="sm"
-                className="flex items-center gap-2"
-                onClick={() => {
-                  console.log("Comment button clicked");
-                  console.log("inDialog:", inDialog);
-                  if (inDialog) {
-                    const url = `/posts/${post.id}?goto=comments`;
-                    console.log("Navigating to:", url);
-                    try {
-                      // 모달(가로채기) 히스토리 항목을 전체 페이지로 교체하여 히스토리 오염 방지
-                      window.location.replace(url);
-                    } catch (e) {
-                      console.error("Error during location.replace:", e);
-                      window.location.href = url;
-                    }
-                  } else {
-                    // On the real page, to comments if present
-                    console.log("Scrolling to #comments");
-                    const el = document.getElementById("comments");
-                    if (el) el.scrollIntoView({ behavior: "auto", block: "start" });
-                  }
-                }}
-              >
-                <MessageCircle className="h-4 w-4" />
-                <span>댓글 {post.commentCount ?? 0}</span>
-              </Button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={copyShareLink} title="링크 복사">
-                {copied ? "복사됨!" : "공유하기"}
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <div className="flex items-center gap-4 text-sm text-muted-foreground">
+        <span className="flex items-center gap-2">
+          <ThumbsUp className="h-4 w-4" /> 추천 {post.likeCount ?? 0}
+        </span>
+        <span className="flex items-center gap-2">
+          <MessageCircle className="h-4 w-4" /> 댓글 {post.commentCount ?? 0}
+        </span>
+        {shareUrl && <Button className="ml-auto" variant="outline" size="sm" onClick={copyShareLink}>
+          {copied ? "복사됨!" : "공유하기"}
+        </Button>}
+      </div>
     </div>
   );
 }

@@ -1,0 +1,2 @@
+# Keep unified diffs applicable to the LF files published by npm on Windows.
+patches/*.patch text eol=lf

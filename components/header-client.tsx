@@ -79,7 +79,7 @@ export function HeaderClient({ communities, refreshOnPull, homeControls = refres
     if (homePanel === 'menu') return menuTrigger.current;
   }, [homePanel]);
 
-  const desktopAuth = (
+  const desktopAuth = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && (
     <>
       <Show when="signed-out">
         <SignInButton>
@@ -95,7 +95,7 @@ export function HeaderClient({ communities, refreshOnPull, homeControls = refres
       </Show>
     </>
   );
-  const menuAuth = (
+  const menuAuth = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && (
     <>
       <Show when="signed-out">
         <SignInButton>

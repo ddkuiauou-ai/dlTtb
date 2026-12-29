@@ -1,11 +1,12 @@
 /**
- * FEEDS – ranking notes (fresh vs ranked)
+ * Legacy ranked feeds and the chronological JSON feed.
+ * The discovery edition is selected in lib/discovery/select.ts.
  *
  * Fresh feed ("최신")
  * - Newest original timestamps first. Break ties by ID and omit issues already on top.
  *
  * Ranked feed ("추천/랭킹")
- * - Source: mv_post_trends_agg  (post_trends_asset 이후 10분 주기 리프레시; 3h/6h/24h/1w 합산)
+ * - Source: mv_post_trends_agg (3h/6h/24h/1w)
  * - Robust normalization (per range r∈{3h,6h,24h,1w}):
  *     median m_r, MAD s_r 기반 + p05/p95 클리핑
  *     z_r = clamp(d / (1.4826 * MAD), -5, 5). 편차가 작으면 양의 로그 차이를 최대 1까지 인정.
@@ -19,7 +20,7 @@
  */
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import { cache } from "react";
-import { db } from "./db";
+import { db, type HomeReader } from "./db";
 import { previewListFilter } from "./home-preview";
 import { kananaCategories } from "./kanana-categories";
 import { displayCategories, postMedia } from "./media-categories";
@@ -176,9 +177,10 @@ async function fetchRankedCandidates(
   intervalLiteral: string,
   limit: number,
   rangeLabel: "3h" | "6h" | "24h" | "1w",
+  reader: HomeReader,
 ): Promise<RankedRow[]> {
   const q = buildRankedCandidatesQuery(intervalLiteral, limit, rangeLabel);
-  const res = await db.execute(q);
+  const res = await reader.execute(q);
   return (res?.rows ?? res) as RankedRow[];
 }
 
@@ -500,10 +502,19 @@ export async function getRecentPostsWithImage(limit = 20) {
   return rows;
 }
 
-export async function getAllPostIds() {
-  // 모든 게시글 id만 반환 (SSG용)
-  const rows = await db.select({ id: posts.id }).from(posts).where(eq(posts.isDeleted, false));
-  return rows.map((row) => row.id);
+// Only these compatibility URLs have static redirects. A full table of IDs
+// is unnecessary even when the collection contains years of history.
+export async function getPostRedirectIds() {
+  const rows = await db.select({ id: posts.id }).from(posts)
+    .where(and(eq(posts.isDeleted, false), sql`${posts.timestamp} <= NOW()`))
+    .orderBy(desc(posts.timestamp), posts.id).limit(100);
+  return rows.map(row => row.id);
+}
+
+export async function getPostDestination(id: string) {
+  const [row] = await db.select({ url: posts.url }).from(posts)
+    .where(and(eq(posts.id, id), eq(posts.isDeleted, false))).limit(1);
+  return getHomeReaderHttpUrl(row?.url);
 }
 
 export async function getPostDetail(id: string, reader: Pick<typeof db, "select"> = db) {
@@ -730,10 +741,10 @@ export async function getRelatedPosts(postId: string, limit = 8) {
 }
 
 // Shared by the live seed, preview pages and the static home JSON generator.
-export async function hydratePosts(ids: string[]) {
+export async function hydratePosts(ids: string[], reader: HomeReader = db) {
   if (!ids.length) return [];
 
-  const rows = await db
+  const rows = await reader
     .select({
       id: posts.id,
       url: posts.url,
@@ -830,13 +841,13 @@ type GetMainPagePostsOptions = {
  * 메인 페이지에 표시할 게시글 목록을 가져옵니다.
  * ranked 모드와 fresh 모드를 지원하며, 내부적으로 각각의 로직을 처리하는 헬퍼 함수를 호출합니다.
  */
-export async function getMainPagePosts(options: GetMainPagePostsOptions = {}) {
+export async function getMainPagePosts(options: GetMainPagePostsOptions = {}, reader: HomeReader = db) {
   const { mode = "ranked", ...rest } = options;
 
   if (mode === "ranked") {
-    return _getMainPagePostsRanked(rest);
+    return _getMainPagePostsRanked(rest, reader);
   }
-  return _getMainPagePostsFresh(rest);
+  return _getMainPagePostsFresh(rest, reader);
 }
 
 /**
@@ -850,35 +861,32 @@ async function _getMainPagePostsRanked({
   excludeIds = [],
   excludeClusterIds = [],
   forcedPostIds = [],
-}: Omit<GetMainPagePostsOptions, "mode">) {
+}: Omit<GetMainPagePostsOptions, "mode">, reader: HomeReader) {
   const intervalLiteral = RANGE_TO_INTERVAL[range] ?? "24 hours";
   const excludeSet = new Set(excludeIds);
   const forcedSet = new Set(forcedPostIds);
 
   // 1) 기본 후보군 가져오기 (버퍼를 크게 잡고, 나중에 중복 제거/캡 적용)
-  const base = await fetchRankedCandidates(intervalLiteral, Math.max(36, pageSize) * 8, range);
+  const base = await fetchRankedCandidates(intervalLiteral, Math.max(36, pageSize) * 8, range, reader);
   const rows = base.filter((r) => !excludeSet.has(r.id));
-  try { console.log(`[getMainPagePosts][ranked ${range}] base=${base.length} afterExclude=${rows.length}`); } catch { }
 
   const debugRanked = (() => {
     const flag = (process.env.DEBUG_RANKED_FEED ?? "").toLowerCase();
     return ["1", "true", "yes", "on"].includes(flag);
   })();
-  if (base.length === 0 || rows.length < pageSize || debugRanked) {
+  if (debugRanked) {
     try {
-      const mvRes = await db.execute(
+      const mvRes = await reader.execute(
         sql`SELECT COUNT(*) AS cnt, MAX(window_end) AS max_ts FROM mv_post_trends_agg WHERE range_label = ${range}`,
       );
       const mvDiag = (mvRes?.rows ?? mvRes)?.[0] ?? null;
       console.log(`[getMainPagePosts][ranked ${range}] mv_diag`, mvDiag);
 
-      const srcRes = await db.execute(sql`SELECT MAX(window_end) AS max_ts FROM post_trends`);
+      const srcRes = await reader.execute(sql`SELECT MAX(window_end) AS max_ts FROM post_trends`);
       const srcDiag = (srcRes?.rows ?? srcRes)?.[0] ?? null;
       console.log(`[getMainPagePosts][ranked ${range}] post_trends_diag`, srcDiag);
-    } catch (err) {
-      if (debugRanked) {
-        console.error(`[getMainPagePosts][ranked ${range}] diag_failed`, err);
-      }
+    } catch {
+      console.warn(`[getMainPagePosts][ranked ${range}] diagnostics unavailable`);
     }
   }
 
@@ -891,9 +899,8 @@ async function _getMainPagePostsRanked({
       FROM posts p
       WHERE ${inArray(posts.id, [...forcedSet])} AND p.is_deleted = FALSE
     `;
-    const rf = await db.execute(qf);
+    const rf = await reader.execute(qf);
     forcedRows = (rf?.rows ?? rf) as RankedRow[];
-    try { console.log(`[getMainPagePosts][ranked ${range}] forcedRows=${forcedRows.length}`); } catch { }
   }
 
   // 강제 포함 게시물과 일반 게시물 병합 (점수가 높은 쪽 우선)
@@ -903,13 +910,12 @@ async function _getMainPagePostsRanked({
     if (!prev || (r.score ?? 0) > (prev.score ?? 0)) mergedMap.set(r.id, r);
   }
   const rowsMerged = [...mergedMap.values()].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
-  try { console.log(`[getMainPagePosts][ranked ${range}] merged=${rowsMerged.length}`); } catch { }
 
   // 2) 클러스터 맵 로드 및 쿨다운 적용
   const ids = rowsMerged.map((r) => r.id);
   const [cmap, suppressed] = await Promise.all([
-    loadClusterMap(ids),
-    loadSuppressedClusters(range),
+    loadClusterMap(ids, reader),
+    loadSuppressedClusters(range, reader),
   ]);
 
   // 3) 클러스터별 중복 제거 (클러스터당 가장 점수 높은 글만 남김), 쿨다운된 클러스터 제거
@@ -929,12 +935,11 @@ async function _getMainPagePostsRanked({
 
   // 4) 동적 캡 계산 및 인터리빙
   const caps = computeDynamicCaps(dedup, pageSize, perSiteCap);
-  try { console.log(`[getMainPagePosts][ranked ${range}] dedup=${dedup.length} sites=${[...new Set(dedup.map(r => r.site))].length}`); } catch { }
   const inter = interleaveWithCaps(dedup, pageSize, caps);
   const selected = inter.slice(0, pageSize);
 
   // Record only the rendered selection. A deleted post can disappear during hydration.
-  const hydrated = await hydratePosts(selected.map(r => r.id));
+  const hydrated = await hydratePosts(selected.map(r => r.id), reader);
   const included = new Set(hydrated.map(r => r.id));
   await recordHomeRotation(range, selected.filter(r => included.has(r.id)).map(({ id, score }) => ({
     id, score, clusterId: cmap.get(id)?.clusterId,
@@ -943,11 +948,11 @@ async function _getMainPagePostsRanked({
 }
 
 // Latest is chronological. Popularity and site balancing belong to ranked sections.
-export async function uniqueLatestIds(ids: string[], excludeIds: string[] = [], excludeClusterIds: string[] = []) {
+export async function uniqueLatestIds(ids: string[], excludeIds: string[] = [], excludeClusterIds: string[] = [], reader: HomeReader = db) {
   // Preserve the chronological SQL order while skipping top cards and repeated issues.
   const excluded = new Set(excludeIds);
   const seen = new Set(excludeClusterIds);
-  const clusters = await loadClusterMap(ids);
+  const clusters = await loadClusterMap(ids, reader);
   return ids.filter(id => {
     if (excluded.has(id)) return false;
     const cluster = clusters.get(id)?.clusterId;
@@ -960,9 +965,9 @@ export async function uniqueLatestIds(ids: string[], excludeIds: string[] = [], 
 
 async function _getMainPagePostsFresh({
   range = "24h", pageSize = 30, excludeIds = [], excludeClusterIds = [], forcedPostIds = [],
-}: Omit<GetMainPagePostsOptions, "mode">) {
+}: Omit<GetMainPagePostsOptions, "mode">, reader: HomeReader) {
   const hours = RANGE_TO_HOURS[range] ?? 24;
-  const result = await db.execute(sql`
+  const result = await reader.execute(sql`
     SELECT p.id FROM posts p
     WHERE NOT p.is_deleted
       ${previewListFilter()}
@@ -975,16 +980,16 @@ async function _getMainPagePostsFresh({
   const ids = forced.size
     ? [...ordered.filter(id => forced.has(id)), ...ordered.filter(id => !forced.has(id))]
     : ordered;
-  return hydratePosts((await uniqueLatestIds(ids, excludeIds, excludeClusterIds)).slice(0, pageSize));
+  return hydratePosts((await uniqueLatestIds(ids, excludeIds, excludeClusterIds, reader)).slice(0, pageSize), reader);
 }
 
 /**
  * [HELPER] 주어진 ID 목록에 대한 클러스터 정보를 로드합니다.
  */
-async function loadClusterMap(ids: string[]) {
+async function loadClusterMap(ids: string[], reader: HomeReader) {
   if (!ids.length) return new Map<string, { clusterId: string; size: number; isRep: boolean }>();
 
-  const rows = await db
+  const rows = await reader
     .select({
       postId: clusterPosts.postId,
       clusterId: clusterPosts.clusterId,
@@ -1009,14 +1014,14 @@ async function loadClusterMap(ids: string[]) {
 /**
  * [HELPER] 특정 시간 범위에 대해 현재 쿨다운 상태인 클러스터 ID 목록을 로드합니다.
  */
-async function loadSuppressedClusters(range: "3h" | "6h" | "24h" | "1w") {
+async function loadSuppressedClusters(range: Range, reader: HomeReader) {
   const q = sql`
     SELECT cluster_id FROM cluster_rotation
     WHERE window_label = ${range}
       AND suppressed_until IS NOT NULL
       AND suppressed_until >= NOW()
   `;
-  const res = await db.execute(q);
+  const res = await reader.execute(q);
   return new Set<string>((res?.rows ?? res).map((r) => r.cluster_id as string));
 }
 
@@ -1034,7 +1039,7 @@ export async function getClusterTopPosts({
   perSiteCap?: number;
   excludeIds?: string[];
   excludeClusterIds?: string[];
-} = {}) {
+} = {}, reader: HomeReader = db) {
   const intervalLiteral = RANGE_TO_INTERVAL[range] ?? "24 hours";
   const excludeSet = new Set(excludeIds || []);
   const BATCH = pageSize * 10;
@@ -1073,7 +1078,7 @@ export async function getClusterTopPosts({
     ORDER BY f.hot DESC, c.id
     LIMIT ${BATCH};
   `;
-  const res = await db.execute(q);
+  const res = await reader.execute(q);
   const rows = (res?.rows ?? res) as Array<{
     id: string;
     title: string | null;
@@ -1087,28 +1092,11 @@ export async function getClusterTopPosts({
     cluster_size: number;
   }>;
 
-  if (!rows?.length) {
-    try {
-      console.log(`[getClusterTopPosts][${range}] base=0 (no clusters returned)`);
-    } catch {
-      // ignore
-    }
-    return [];
-  }
+  if (!rows?.length) return [];
 
   // 교차 섹션 중복 제거 후, 사이트 비례 인터리빙
   const excludedClusters = new Set(excludeClusterIds);
   const filteredRows = rows.filter((r) => !excludeSet.has(r.id) && !excludedClusters.has(r.cluster_id));
-  const droppedByExclude = rows.length - filteredRows.length;
-
-  try {
-    console.log(
-      `[getClusterTopPosts][${range}] base=${rows.length} excludeSet=${excludeSet.size} dropped=${droppedByExclude}`
-    );
-  } catch {
-    // ignore
-  }
-
   const filtered = filteredRows.map((r) => ({
     ...r,
     clusterId: r.cluster_id,
@@ -1116,18 +1104,10 @@ export async function getClusterTopPosts({
   }));
   const picked = interleaveProportionalCap(filtered, pageSize, perSiteCap);
 
-  try {
-    console.log(
-      `[getClusterTopPosts][${range}] filtered=${filtered.length} picked=${picked.length} pageSize=${pageSize} perSiteCap=${perSiteCap}`
-    );
-  } catch {
-    // ignore
-  }
-
   const ids = picked.map((r) => r.id);
   if (ids.length === 0) return [];
 
-  const hydrated = await hydratePosts(ids);
+  const hydrated = await hydratePosts(ids, reader);
   const included = new Set(hydrated.map(r => r.id));
   await recordHomeRotation(range, picked.filter(r => included.has(r.id)));
   const clusterByPost = new Map(picked.map(row => [row.id, row]));
@@ -1140,12 +1120,15 @@ export async function getClusterTopPosts({
 export async function getHomeIssueMembers(
   issues: readonly { clusterId: string; range: "24h" | "1w" }[],
   previewIds?: ReadonlySet<string>,
+  reader: HomeReader = db,
 ): Promise<Map<string, HomeIssueMember[]>> {
   const grouped = new Map<string, HomeIssueMember[]>();
   if (issues.length === 0 || previewIds?.size === 0) return grouped;
 
   const requested = sql.join(issues.map(({ clusterId, range }) => sql`(${clusterId}::uuid, ${range}::text)`), sql`, `);
-  const { rows } = await db.execute<Omit<HomeIssueMember, "url"> & { clusterId: string; url: string }>(sql`
+  // The trial can include tens of thousands of IDs. Use a set join instead
+  // of testing the full parameter array for every candidate member.
+  const { rows } = await reader.execute<Omit<HomeIssueMember, "url"> & { clusterId: string; url: string }>(sql`
     WITH selected_home_issues (cluster_id, window_label) AS (VALUES ${requested})
     SELECT issue.cluster_id::text AS "clusterId", p.id, p.title, p.site AS "communityId",
            s.name AS "communityLabel", p.url
@@ -1154,7 +1137,7 @@ export async function getHomeIssueMembers(
     JOIN posts p ON p.id = cp.post_id
     LEFT JOIN sites s ON s.id = p.site AND s.board = p.board
     WHERE p.is_deleted = FALSE
-      ${previewIds ? sql`AND p.id = ANY(${sql.param([...previewIds])}::text[])` : sql``}
+      ${previewIds ? sql`AND p.id IN (SELECT unnest(${sql.param([...previewIds])}::text[]))` : sql``}
       AND NOT EXISTS (
         SELECT 1 FROM post_rotation pr
         WHERE pr.post_id = p.id AND pr.window_label = issue.window_label AND pr.suppressed_until >= NOW()
@@ -1262,7 +1245,9 @@ export async function getAllPostsForSearch() {
     .select({
       id: posts.id,
       title: posts.title,
+      url: posts.url,
       content: posts.content,
+      categories: sql<string[]>`COALESCE(${kananaCategories(sql`${posts.id}`)}, ${postEnrichment.fusedCategories}, '[]'::jsonb)`,
       keywords: postEnrichment.fusedKeywords,
       // Simplified image selection logic, similar to hydratePosts
       yt_thumb: sql<string>`(SELECT e.thumbnail FROM post_embeds e WHERE e.post_id = ${posts.id} AND e.type = 'youtube' AND e.thumbnail IS NOT NULL ORDER BY (CASE WHEN POSITION(e.url IN COALESCE(${posts.content}, '')) > 0 THEN 0 ELSE 1 END), (e.thumbnail IS NULL), e.url ASC LIMIT 1)`,
@@ -1276,6 +1261,8 @@ export async function getAllPostsForSearch() {
   return rows.map(r => ({
     id: r.id,
     title: r.title,
+    url: r.url,
+    categories: r.categories,
     content: r.content,
     keywords: r.keywords,
     image: r.yt_thumb || r.x_thumb || r.img_url || null,
@@ -1291,8 +1278,8 @@ export async function getTopKeywords(limit: number) {
       WHERE fused_keywords IS NOT NULL AND jsonb_typeof(fused_keywords) = 'array'
     ) AS k
     GROUP BY keyword
-    HAVING keyword <> ''
-    ORDER BY count DESC
+    HAVING btrim(keyword) NOT IN ('', '.', '..')
+    ORDER BY count DESC, keyword ASC
     LIMIT ${limit}
   `;
   const res = await db.execute(q);

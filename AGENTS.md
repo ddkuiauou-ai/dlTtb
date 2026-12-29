@@ -5,6 +5,10 @@ IS는 여러 한국 커뮤니티의 인기 글과 이슈를 탐색하고 읽는 
 수집·분석·집계는 별도 Python Temporal 프로젝트 `tem`이 맡는다.
 기업·소상공인용 모니터링과 광고·유료화는 [제품 방향](README.md)이며 구현 여부는 코드로 확인한다.
 
+새 서버 인수인계는 [Git 동기화와 개발판 재생성](doc/discovery.md#새-서버에서-시작)을 따른다.
+[현재 동선](doc/discovery.md#브라우저에서-확인하기)과 [후속 범위](doc/discovery.md#후속-범위)를 구분한다.
+비공개 편성 이력·첨부·DB 설정은 Git 밖에 둔다. 과거 조사 문서의 버전이나 로컬 실험 경로를 새 작업의 기준으로 삼지 않는다.
+
 ## 필수 규칙
 
 - 작업 경로와 성공 조건을 먼저 정하고 **아래 표에서 해당 Rules와 Learnings를 읽은 뒤** 수정한다.
@@ -57,6 +61,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 [package.json](package.json)의 scripts와 engines, [.nvmrc](.nvmrc)를 확인한다.
 Node는 `>=24.19.0 <25`다. 로컬 명령은 저장소 루트에서 `bun run <스크립트>`로 실행한다.
 로컬 설치는 `bun install --frozen-lockfile --no-save`, 설치된 패키지의 CLI는 `bunx --no-install`을 쓴다.
+설치 직후 [Bun 변환 결과](doc/agent-rules/verification.md#설치-직후)를 확인한다.
 CI는 pnpm 12.31.0을 쓰므로 [잠금 파일](pnpm-lock.yaml)과 [설치 설정](pnpm-workspace.yaml)을 보존한다.
 
 | 작업 | 명령과 판정 기준 |

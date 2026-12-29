@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { db } from "./db";
+import { db, type HomeReader } from "./db";
 import { readability } from "./home-issues";
 import { findIssueCovers } from "./issue-cover";
 import { getHomeReaderHref, getHomeReaderHttpUrl } from "./home-reader";
@@ -20,13 +20,14 @@ type Version = {
 };
 
 // Never infer the public version from the last trial. A preview is server-only.
-export async function getHomeSections(): Promise<Feed> {
+export async function getHomeSections(reader: HomeReader = db, preview = process.env.MOBOM_HOME_PREVIEW_KEY): Promise<Feed> {
   const key = process.env.MOBOM_HOME_KEY;
-  const preview = process.env.MOBOM_HOME_PREVIEW_KEY;
+  const pinned = process.env.MOBOM_HOME_PREVIEW_KEY;
+  if (pinned && pinned !== "latest" && pinned !== preview) throw new Error("Cannot override a pinned trial");
   if (preview && (key || process.env.NODE_ENV !== "development" || process.env.NEXT_PHASE === "phase-production-build")) {
     throw new Error("Trial home requires a development preview only");
   }
-  if (preview || key) return loadVersion((preview || key)!, Boolean(preview));
+  if (preview || key) return loadVersion((preview || key)!, Boolean(preview), reader);
 
   // Compatibility path. Select exactly the slots offered by the home, in rank order.
   const feed: Feed = { rising: [], spotlight: [], today: [], week: [] };
@@ -34,21 +35,21 @@ export async function getHomeSections(): Promise<Feed> {
   for (const section of sections) {
     const options = { range: ranges[section], pageSize: slots[section], excludeIds, excludeClusterIds };
     const selected = section === "rising" || section === "spotlight"
-      ? await getMainPagePosts({ ...options, mode: "ranked", perSiteCap: section === "rising" ? 1 : 2 })
-      : await getClusterTopPosts({ ...options, perSiteCap: 3 });
+      ? await getMainPagePosts({ ...options, mode: "ranked", perSiteCap: section === "rising" ? 1 : 2 }, reader)
+      : await getClusterTopPosts({ ...options, perSiteCap: 3 }, reader);
     feed[section] = selected;
     for (const post of selected) {
       excludeIds.push(post.id);
       if (post.clusterId) excludeClusterIds.push(post.clusterId);
     }
   }
-  return addIssueMembers(feed);
+  return addIssueMembers(feed, reader);
 }
 
-async function loadVersion(key: string, preview: boolean): Promise<Feed> {
+async function loadVersion(key: string, preview: boolean, reader: HomeReader): Promise<Feed> {
   const latestTrial = preview && key === "latest";
   if (!latestTrial && !/^[a-f0-9]{64}$/.test(key)) throw new Error("Invalid home key");
-  const result = await db.execute(sql`
+  const result = await reader.execute(sql`
     SELECT home_key, scope, post_ids, window_end, computed_at, cards${preview ? sql`, keywords_6h` : sql``}
     FROM is_list_home WHERE scope = ${preview ? "selected_posts" : "global"}
       AND window_end <= NOW() AND computed_at <= NOW()
@@ -100,11 +101,11 @@ async function loadVersion(key: string, preview: boolean): Promise<Feed> {
   }
 
   // Check current deletions and both cooldowns without re-ranking the frozen version.
-  const live = await hydratePosts([...ids]);
+  const live = await hydratePosts([...ids], reader);
   const byId = new Map(live.map(post => [post.id, post]));
   const blocked = new Set<string>();
   if (ids.size) {
-    const blockedRows = await db.execute(sql`
+    const blockedRows = await reader.execute(sql`
       SELECT window_label, post_id AS id, 'p' AS kind FROM post_rotation
       WHERE suppressed_until >= NOW() AND post_id IN (${sql.join([...ids].map(id => sql`${id}`), sql`,`)})
       ${groups.size ? sql`UNION ALL
@@ -148,16 +149,16 @@ async function loadVersion(key: string, preview: boolean): Promise<Feed> {
       .slice(0, 10)
       .map(({ keyword, count }) => ({ keyword, count }));
   }
-  return addIssueMembers(feed, preview ? eligible : undefined);
+  return addIssueMembers(feed, reader, preview ? eligible : undefined);
 }
 
-async function addIssueMembers(feed: Feed, previewIds?: ReadonlySet<string>): Promise<Feed> {
+async function addIssueMembers(feed: Feed, reader: HomeReader, previewIds?: ReadonlySet<string>): Promise<Feed> {
   const issues = (["today", "week"] as const).flatMap(section => feed[section].flatMap(post => (
     post.clusterId ? [{ post, clusterId: post.clusterId, range: ranges[section] }] : []
   )));
   if (issues.length === 0) return feed;
 
-  const membersByIssue = await getHomeIssueMembers(issues, previewIds);
+  const membersByIssue = await getHomeIssueMembers(issues, previewIds, reader);
   const used = new Set(sections.flatMap(section => feed[section].flatMap(post => [
     post.id, ...(post.alternatives ?? []).map(source => source.id),
   ])));
@@ -173,7 +174,7 @@ async function addIssueMembers(feed: Feed, previewIds?: ReadonlySet<string>): Pr
     }
     extraSources.set(post.id, ids);
   }
-  const hydrated = await hydratePosts([...extraSources.values()].flat());
+  const hydrated = await hydratePosts([...extraSources.values()].flat(), reader);
   const byId = new Map(hydrated.map(post => [post.id, post]));
 
   function attach(post: Post): Post {
@@ -210,7 +211,7 @@ async function addIssueMembers(feed: Feed, previewIds?: ReadonlySet<string>): Pr
   const today = feed.today.map(attach);
   const week = feed.week.map(attach);
   const cards = [...today, ...week];
-  const covers = await findIssueCovers(cards);
+  const covers = await findIssueCovers(cards, reader);
   for (const card of cards) {
     const cover = covers.get(card.id);
     if (cover) card.issueCoverId = cover;
