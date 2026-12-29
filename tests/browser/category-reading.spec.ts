@@ -46,7 +46,7 @@ for (const view of ['list', 'grid'] as const) {
     const externalCard = card(page, 3);
     await expect(readableCard).toHaveAttribute('href', articleUrl);
     await expect(externalCard).toHaveAttribute('href', original.url);
-    await expect(externalCard.getByText('원문', { exact: true })).toBeVisible();
+    await expect(externalCard.getByText('원문', { exact: true })).toHaveCount(0);
 
     const [popup] = await Promise.all([
       context.waitForEvent('page', { timeout: 10_000 }),

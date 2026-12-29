@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Show } from '@clerk/react';
+import { usePublishedIssues } from '@/context/home-post-links';
+import { resultHref } from '@/lib/search-documents';
 import { READ_POSTS_KEY, subscribeToReadPosts } from '@/lib/read-marker';
 
 interface ReadRecord {
@@ -18,6 +19,7 @@ interface ReadPost extends ReadRecord {
 const linkClassName = "text-sm text-muted-foreground hover:text-foreground truncate block";
 
 export function ReadPostList() {
+  const issues = usePublishedIssues();
   const [readPosts, setReadPosts] = useState<ReadPost[]>([]);
 
   const loadReadPosts = () => {
@@ -63,30 +65,13 @@ export function ReadPostList() {
     <div className="p-4 border-t border-gray-200">
       <h3 className="font-semibold mb-2 text-sm text-foreground">최근 읽은 글</h3>
       <ul className="space-y-2">
-        {readPosts.map(post => (
-          <li key={post.id}>
-            <Show when="signed-in">
-              <Link
-                href={`/posts/${post.id}`}
-                className={linkClassName}
-                title={post.title}
-              >
-                {post.title}
-              </Link>
-            </Show>
-            <Show when="signed-out">
-              <a
-                href={post.url ?? `/posts/${post.id}`}
-                className={linkClassName}
-                title={post.title}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {post.title}
-              </a>
-            </Show>
-          </li>
-        ))}
+        {readPosts.map(post => {
+          const href = resultHref(post, issues);
+          return <li key={post.id}>
+            {href ? <Link href={href} prefetch={false} rel="noopener noreferrer" className={linkClassName}
+              title={post.title}>{post.title}</Link> : <span className={linkClassName}>{post.title}</span>}
+          </li>;
+        })}
       </ul>
     </div>
   );

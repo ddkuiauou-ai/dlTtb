@@ -1,9 +1,10 @@
 import "dotenv/config";
+import { timelineCard } from "../lib/timeline-card";
 import fs from "fs";
 import path from "path";
 import { getPostsByKeyword, getTopKeywords } from "../lib/queries";
 import { Range, ALL_RANGES } from "../lib/types";
-import { manifestFsPathForBaseFromPublic } from "./utils/manifest";
+import { keywordJsonBase, keywordSlug } from "../lib/keyword-path";
 
 const PAGE_SIZE = Number(process.env.PAGE_SIZE ?? 20);
 const TOP_N_KEYWORDS = 50;
@@ -15,7 +16,7 @@ function atomicWriteJson(filepath: string, data: unknown) {
 }
 
 const requestedRange = process.argv[2] as Range | undefined;
-// As requested, default to 7d range
+// The public keyword feed uses the weekly edition.
 const rangesToBuild = requestedRange ? [requestedRange] : (['1w'] as Range[]);
 
 if (requestedRange && !ALL_RANGES.includes(requestedRange)) {
@@ -25,7 +26,7 @@ if (requestedRange && !ALL_RANGES.includes(requestedRange)) {
 }
 
 async function buildKeyword(keyword: string, range: Range) {
-  const slug = encodeURIComponent(keyword);
+  const slug = keywordSlug(keyword);
   const outDir = path.join(process.cwd(), "public/data/keywords", slug, "v1", range);
   // 디렉터리를 삭제하고 다시 생성하여 오래된 파일을 정리합니다.
   if (fs.existsSync(outDir)) {
@@ -54,7 +55,7 @@ async function buildKeyword(keyword: string, range: Range) {
         pageSize: PAGE_SIZE,
         keyword,
         range,
-        posts,
+        posts: posts.map(timelineCard),
       });
       console.log(`Wrote ${filePath}`);
       totalPosts += posts.length;
@@ -64,16 +65,10 @@ async function buildKeyword(keyword: string, range: Range) {
     }
   }
 
-  const baseUrl = path.join("/data/keywords", slug, "v1", range);
-  const manifestPath = manifestFsPathForBaseFromPublic(
-    baseUrl,
-    path.join(process.cwd(), "public")
-  );
-
-  atomicWriteJson(manifestPath, {
+  atomicWriteJson(path.join(outDir, "manifest.json"), {
     generatedAt: new Date().toISOString(),
     pageSize: PAGE_SIZE,
-    baseDir: baseUrl,
+    baseDir: keywordJsonBase(keyword, range),
     pages: page - 1,
     lastPage: page - 1,
     totalPosts,
@@ -89,17 +84,11 @@ async function main() {
   console.log(`Found ${keywords.length} keywords to process.`);
 
   const manifest = {
-    keywords: keywords.map((k) => k.keyword).filter(Boolean) as string[],
-    slugMap: keywords.reduce((acc, { keyword }) => {
-      if (keyword) {
-        acc[keyword] = encodeURIComponent(keyword);
-      }
-      return acc;
-    }, {} as Record<string, string>),
+    keywords: keywords.map(k => k.keyword),
+    slugMap: Object.fromEntries(keywords.map(({ keyword }) => [keyword, keywordSlug(keyword)])),
   };
 
   for (const { keyword } of keywords) {
-    if (!keyword) continue;
     console.log(
       `Starting build for keyword '${keyword}', ranges: ${rangesToBuild.join(", ")}`
     );
@@ -120,6 +109,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(e);
+  console.error("키워드 생성 실패", e?.cause?.code ?? e?.code ?? e?.name);
   process.exit(1);
 });

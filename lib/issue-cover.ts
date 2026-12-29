@@ -1,12 +1,12 @@
 import { sql, type SQL } from "drizzle-orm";
-import { db } from "./db";
+import { db, type HomeReader } from "./db";
 import { getHomeReaderHttpUrl } from "./home-reader";
 import { planListThumbnail } from "./list-thumbnail";
 import { LIST_IMAGE_BYTE_LIMIT, LIST_IMAGE_PIXEL_LIMIT, type Post } from "./types";
 
 // Only compare sources already selected for the same issue. Prefer the
 // publisher's own thumbnail whenever it exists.
-export async function findIssueCovers(cards: Post[]) {
+export async function findIssueCovers(cards: Post[], reader: HomeReader = db) {
   const candidates: SQL[] = [];
   for (const post of cards) {
     const photo = post.thumbnailMeta;
@@ -33,7 +33,7 @@ export async function findIssueCovers(cards: Post[]) {
   // Compare distinct lines for the exact attachments in SQL. Only IDs leave
   // the database, and both posts must contain exactly one picture.
   try {
-    const result = await db.execute<{ id: string; cover: string }>(sql`
+    const result = await reader.execute<{ id: string; cover: string }>(sql`
       WITH pairs(id, photo, cover, copy, bytes) AS (VALUES ${sql.join(candidates, sql`, `)})
       SELECT DISTINCT ON (p.id) p.id, p.cover
       FROM pairs p

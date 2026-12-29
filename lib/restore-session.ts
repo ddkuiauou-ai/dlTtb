@@ -4,14 +4,14 @@ type RestoreRead = {
     anchorPostId: string | null;
     anchorPage: number | null;
     sourceUrl: string | null;
-    viewport: { anchorTop: number; scrollY: number; restoreFocus: boolean } | null;
+    viewport: { anchorTop: number; scrollY: number; restoreFocus: boolean; suggestion?: boolean } | null;
 };
 
 const K = (base: string, key: string) => `${key}-${base}/latest`;
 
 export function markNavigateToPost(
     storageKey: string,
-    opts: { anchorPostId: string; anchorPage?: number; sourceUrl?: string; anchorTop?: number; restoreFocus?: boolean }
+    opts: { anchorPostId: string; anchorPage?: number; sourceUrl?: string; anchorTop?: number; restoreFocus?: boolean; suggestion?: boolean }
 ) {
     try {
         sessionStorage.setItem("lastSectionKey/latest", storageKey);
@@ -29,17 +29,11 @@ export function markNavigateToPost(
                 anchorTop: opts.anchorTop,
                 scrollY: window.scrollY,
                 restoreFocus: opts.restoreFocus === true,
+                suggestion: opts.suggestion,
             }));
         } else {
             sessionStorage.removeItem(viewportKey);
         }
-    } catch { }
-}
-
-export function prepareReturnFromDetail(storageKey: string, postId: string) {
-    try {
-        sessionStorage.setItem(K(storageKey, "returnFromPost"), "1");
-        sessionStorage.setItem(K(storageKey, "anchorPostId"), postId);
     } catch { }
 }
 
@@ -60,7 +54,8 @@ function readRestoreState(storageKey: string, clear: boolean): RestoreRead {
             try {
                 const parsed = JSON.parse(rawViewport) as Partial<NonNullable<RestoreRead["viewport"]>> | null;
                 if (parsed && typeof parsed.anchorTop === 'number' && Number.isFinite(parsed.anchorTop) && typeof parsed.scrollY === 'number' && Number.isFinite(parsed.scrollY)) {
-                    viewport = { anchorTop: parsed.anchorTop, scrollY: parsed.scrollY, restoreFocus: parsed.restoreFocus === true };
+                    viewport = { anchorTop: parsed.anchorTop, scrollY: parsed.scrollY, restoreFocus: parsed.restoreFocus === true,
+                        suggestion: parsed.suggestion === true };
                 }
             } catch { /* Older or invalid viewport data can use the standard anchor. */ }
         }

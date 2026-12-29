@@ -2,7 +2,7 @@
 import * as React from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ArrowUpRight, MessageCircle, ThumbsUp, Clock, Eye } from "lucide-react";
+import { MessageCircle, ThumbsUp, Clock, Eye } from "lucide-react";
 import { Show, useAuth } from "@clerk/react";
 import { Portal as TooltipPortal } from "@radix-ui/react-tooltip";
 import Image from "next/image";
@@ -42,7 +42,9 @@ import {
 import { useModal } from "@/context/modal-context";
 import { usePostList } from "@/context/post-list-context";
 import { useCommunityShortName } from "@/context/community-display-names";
-import { usePreferOriginal } from "@/context/home-post-links";
+import { rememberIssueVisit, usePreferOriginal, usePublishedIssue } from "@/context/home-post-links";
+import { issueHref } from "@/lib/discovery/edition";
+import { discoveryCategories } from "@/lib/discovery/categories";
 import type { Post } from "@/lib/types";
 
 // Compact time for list layout (ko-KR locale strings like "2025년 8월 24일 오후 06:52")
@@ -187,12 +189,11 @@ function TitleRotator({ title, className }: { title: string; className?: string 
   const measureRef = React.useRef<HTMLSpanElement | null>(null);
   const [fits, setFits] = React.useState<boolean | null>(null);
   const [ready, setReady] = React.useState(false);
-  const startDelay = React.useMemo(() => Math.floor(Math.random() * 1200), []);
   React.useEffect(() => {
     if (segmentsLength <= 1) return; // 단일 세그먼트면 타이머 불필요
-    const t = setTimeout(() => setReady(true), startDelay);
+    const t = setTimeout(() => setReady(true), Math.floor(Math.random() * 1200));
     return () => clearTimeout(t);
-  }, [startDelay, segmentsLength]);
+  }, [segmentsLength]);
 
   // 실제 컨테이너 폭에서 원제목이 한 줄로 들어가는지 측정
   React.useEffect(() => {
@@ -1130,6 +1131,8 @@ function CompactPostContent({ post, timeInfo, priority, preparePreview, communit
       {post.title}
     </h3>
   );
+  const category = post.discovery?.category;
+  const categoryKey = category && Object.hasOwn(discoveryCategories, category) ? discoveryCategories[category] : null;
   const metadata = (
     <>
       <CommunityBadge id={communityId} storedName={post.communityLabel} plain />
@@ -1143,9 +1146,13 @@ function CompactPostContent({ post, timeInfo, priority, preparePreview, communit
   return (
     <>
       <div className="min-w-0 flex-1">
+        {post.discovery && <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold leading-4">
+          {categoryKey && <Link href={"/"+categoryKey+"/"} prefetch={false} className="relative z-10 rounded bg-muted px-1.5 py-0.5 hover:underline">{category}</Link>}
+          <span className="text-teal-700 dark:text-teal-300">{post.discovery.label}</span>
+        </div>}
         {linkPart ? linkPart(title, 'title') : title}
         <p className={cn("mt-1 flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs leading-[1.4] text-muted-foreground tabular-nums",
-          initialReaction && "flex-wrap gap-y-0.5")}>
+          (initialReaction || post.discovery) && "flex-wrap gap-y-0.5")}>
           {initialReaction ? (
             <>
               <span className="flex min-w-0 max-w-full items-center gap-1.5">{metadata}</span>
@@ -1262,12 +1269,18 @@ interface PostCardProps {
   usePostReader?: boolean;
 }
 
-function FullPostContent({ post, layout, isPriority, communityId, sourceLabel, timeInfo }: Pick<PostCardProps, "post" | "layout" | "isPriority"> & {
+type FullPostProps = Pick<PostCardProps, "post" | "layout" | "isPriority"> & {
     communityId: string;
     sourceLabel: React.ReactNode;
     timeInfo: ReturnType<typeof formatPostTime>;
-}) {
+};
+
+function AccountPostContent(props: FullPostProps) {
     const { isSignedIn } = useAuth();
+    return <FullPostContent {...props} isSignedIn={isSignedIn} />;
+}
+
+function FullPostContent({ post, layout, isPriority, communityId, sourceLabel, timeInfo, isSignedIn }: FullPostProps & { isSignedIn?: boolean }) {
     const { setReasonActive: setPreviewActivationReason } = usePreviewActivationTracker(post.id);
     const handleHoverCardOpenChange = React.useCallback(
       (open: boolean) => {
@@ -1552,8 +1565,8 @@ function ModalPostLink({ post, page, storageKeyPrefix, compact, isRead, classNam
 >) {
     const { openModal } = useModal();
     const { postIds } = usePostList();
-    const isMobile = useIsMobile();
-    const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    const source = getHomeReaderHttpUrl(post.url);
+    const handleClick = (e: React.MouseEvent<HTMLAnchorElement | HTMLButtonElement>) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
       markPostAsRead({ id: post.id, title: post.title, url: post.url });
@@ -1569,36 +1582,34 @@ function ModalPostLink({ post, page, storageKeyPrefix, compact, isRead, classNam
       openModal(post.id, postIds);
     };
 
-    return (
-      <Link
-        href={`/posts/${post.id}`}
-        prefetch={!isMobile}
-        className={className}
-        data-compact-post-card={compact || undefined}
-        data-read={isRead ? '1' : undefined}
-        onClick={handleClick}
-      >
-        {children}
-      </Link>
-    );
+    const attrs = {
+      className,
+      "data-compact-post-card": compact || undefined,
+      "data-read": isRead ? "1" : "0",
+      onClick: handleClick,
+    };
+    return source
+      ? <a href={source} rel="noopener noreferrer" {...attrs}>{children}</a>
+      : <button type="button" {...attrs}>{children}</button>;
 }
 
-const originalSourceLabel = (
-  <span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground">
-    원문 <ArrowUpRight aria-hidden="true" className="size-3" />
-  </span>
-);
-
 export const PostCard = React.memo(
-  function PostCard({ post, layout, page, storageKeyPrefix = "", isPriority = false, preparePreview, isRead = false, compact = false, usePostReader = compact }: PostCardProps) {
+  function PostCard({ post, layout, page, storageKeyPrefix = "", isPriority = false, preparePreview, isRead = false, compact = false, usePostReader: requestedReader = compact }: PostCardProps) {
     const router = useRouter();
     const preferOriginal = usePreferOriginal();
+    const usePostReader = preferOriginal || requestedReader;
+    const FullContent = preferOriginal || !process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ? FullPostContent : AccountPostContent;
     const timeInfo = formatPostTime(post.timeAgo || '');
     const sourceHref = compact || usePostReader ? getHomeReaderHttpUrl(post.url) : null;
-    const readerHref = usePostReader && !(preferOriginal && sourceHref) ? getHomeReaderHref(post) : null;
-    const externalHref = usePostReader && !readerHref ? sourceHref : null;
+    const published = usePublishedIssue(post.id);
+    const issueId = post.issueId ?? published;
+    const feature = issueId && usePostReader ? issueHref(issueId) : null;
+    const readerHref = usePostReader && !feature && !preferOriginal ? getHomeReaderHref(post) : null;
+    const externalHref = usePostReader && !readerHref && !feature ? sourceHref : null;
     const communityId = post.communityId || post.community || (externalHref ? new URL(externalHref).hostname : '');
-    const sourceLabel = externalHref ? originalSourceLabel : null;
+    const sourceLabel = feature && !post.discovery
+      ? <span className="text-xs font-semibold text-teal-700 dark:text-teal-300">모봄 이슈</span>
+      : null;
     const linkClassName = cn(
       "post-thumbnail-link",
       compact
@@ -1619,6 +1630,7 @@ export const PostCard = React.memo(
             sourceUrl: window.location.pathname + window.location.search,
             anchorTop: anchor?.getBoundingClientRect().top,
             restoreFocus: event.detail === 0,
+            suggestion: !!anchor?.closest('[data-discovery-insert]'),
           });
         }
         markPostAsRead({ id: target.id, title: target.title, url: getHomeReaderHttpUrl(target.url) });
@@ -1632,6 +1644,9 @@ export const PostCard = React.memo(
         }
       };
       const handleReaderClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+        if (feature && !event.defaultPrevented && event.button===0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+          rememberIssueVisit(feature);
+        }
         openReaderPost(event, post, Boolean(readerHref), event.currentTarget.closest('.post-anchor'));
       };
 
@@ -1644,20 +1659,22 @@ export const PostCard = React.memo(
         ? Math.max((post.clusterSize ?? 1) - 1, post.alternatives?.length ?? 0)
         : post.issueMembers.filter(member => member.id !== post.id).length;
       const initialReaction = compact ? getInitialReactionDescription(post.home) : undefined;
-      if (compact && (relatedCount > 0 || initialReaction)) {
+      if (compact && (relatedCount > 0 || initialReaction || post.discovery)) {
         // The positioned thumbnail sits above the title's stretched link.
         // Give it the same native navigation without another keyboard stop.
         const linkPart = (content: React.ReactNode, part: 'title' | 'media') => {
           const props = part === 'title'
             ? { className: 'post-thumbnail-link block after:absolute after:inset-0', 'aria-description': initialReaction }
             : { className: 'block size-full', 'aria-hidden': true, tabIndex: -1 };
-          return readerHref ? (
+          return feature ? (
+            <Link href={feature} prefetch={false} {...props} onClick={handleReaderClick}>{content}</Link>
+          ) : readerHref ? (
             <PostReaderLink postId={post.id} href={readerHref} {...props} onClick={handleReaderClick}>{content}</PostReaderLink>
           ) : externalHref ? (
             <a href={externalHref} rel="noopener noreferrer" {...props} onClick={handleReaderClick}>{content}</a>
           ) : content;
         };
-        const related = relatedCount > 0 ? (
+        const related = relatedCount > 0 || (post.discovery && post.issueMembers?.length) ? (
           <RelatedIssuePosts key={`${post.id}:${post.clusterId ?? ""}`} post={post} count={relatedCount} hasInitialReaction={Boolean(initialReaction)}
             onNavigate={(event, member, inReader, anchor) => {
               openReaderPost(event, member.source ?? { id: member.id, title: member.title, url: member.originalUrl ?? "" }, inReader, anchor);
@@ -1672,6 +1689,9 @@ export const PostCard = React.memo(
         );
       }
       const content = renderContent();
+      if (feature) {
+        return <Link href={feature} prefetch={false} {...cardProps} onClick={handleReaderClick}>{content}</Link>;
+      }
       if (readerHref) {
         return <PostReaderLink postId={post.id} href={readerHref} {...cardProps} onClick={handleReaderClick}>{content}</PostReaderLink>;
       }
@@ -1687,7 +1707,7 @@ export const PostCard = React.memo(
         <CompactPostContent post={post} timeInfo={timeInfo} priority={isPriority} preparePreview={preparePreview} communityId={communityId} sourceLabel={sourceLabel} />
       ) : (
         <Card className={!usePostReader || readerHref || externalHref ? "cursor-pointer transition-shadow hover:shadow-md" : undefined}>
-          <FullPostContent post={post} layout={layout} timeInfo={timeInfo} isPriority={isPriority} communityId={communityId} sourceLabel={sourceLabel} />
+          <FullContent post={post} layout={layout} timeInfo={timeInfo} isPriority={isPriority} communityId={communityId} sourceLabel={sourceLabel} />
         </Card>
       );
     }

@@ -2,18 +2,15 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
-import MiniSearch, { type SearchResult } from 'minisearch';
+import MiniSearch from 'minisearch';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
 import { File, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-interface SearchDocument {
-  id: string;
-  title: string;
-  image?: string;
-}
+import { rememberIssueVisit, useDiscoveryPreview, usePublishedIssues } from "@/context/home-post-links";
+import { searchFields, searchDocuments, searchHint, resultHref, type SearchDocument } from "@/lib/search-documents";
 
 type IndexState =
   | { status: 'idle' | 'loading' | 'error' }
@@ -31,6 +28,8 @@ interface SearchBarProps {
 
 export function SearchBar({ compact = false, home = false, onOpenRequest }: SearchBarProps) {
   const router = useRouter();
+  const preview = useDiscoveryPreview();
+  const issues = usePublishedIssues();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [indexState, setIndexState] = useState<IndexState>({ status: 'idle' });
@@ -47,17 +46,13 @@ export function SearchBar({ compact = false, home = false, onOpenRequest }: Sear
   const loadIndex = useCallback(() => {
     if (indexRequest.current) return;
     setIndexState({ status: 'loading' });
-    indexRequest.current = fetch('/data/search-index.json')
+    indexRequest.current = fetch(preview ? '/api/discovery/search-index.json' : '/data/search-index.json')
       .then(response => {
         if (!response.ok) throw new Error(`Search index returned ${response.status}`);
         return response.text();
       })
       .then(data => {
-        const index = MiniSearch.loadJSON<SearchDocument>(data, {
-          fields: ['title', 'content', 'keywords'],
-          storeFields: ['id', 'title', 'image'],
-          idField: 'id',
-        });
+        const index = MiniSearch.loadJSON<SearchDocument>(data, searchFields);
         setIndexState({ status: 'ready', index });
       })
       .catch(error => {
@@ -65,7 +60,7 @@ export function SearchBar({ compact = false, home = false, onOpenRequest }: Sear
         setIndexState({ status: 'error' });
         console.error('Failed to load search index:', error);
       });
-  }, []);
+  }, [preview]);
 
   const showSearch = useCallback((method: 'shortcut' | 'click') => {
     restoreFocus.current = onOpenRequest?.(method) ?? trigger.current;
@@ -92,7 +87,7 @@ export function SearchBar({ compact = false, home = false, onOpenRequest }: Sear
   const indexMessage = indexFailed ? '검색을 불러오지 못했어요.' : indexState.status === 'loading' ? '검색 준비 중' : '';
   const results = useMemo(() => {
     if (query.length < 2 || indexState.status !== 'ready') return [];
-    return indexState.index.search(query, { prefix: true, fuzzy: 0.2 }) as (SearchResult & SearchDocument)[];
+    return searchDocuments(indexState.index, query).slice(0, 40);
   }, [indexState, query]);
 
   return (
@@ -159,7 +154,9 @@ export function SearchBar({ compact = false, home = false, onOpenRequest }: Sear
               className="text-base sm:text-sm"
             />
             <div className="flex min-h-8 items-center justify-between gap-2 px-4 py-1 text-xs text-muted-foreground">
-              <DialogDescription className={cn('text-xs', indexFailed && 'sr-only')}>전체 커뮤니티에서 검색</DialogDescription>
+              <DialogDescription className={cn('text-xs', indexFailed && 'sr-only')}>
+                {searchHint(query).hint || "전체 커뮤니티에서 검색"}
+              </DialogDescription>
               <span role="status">{indexMessage}</span>
               {indexFailed && (
                 <Button
@@ -183,13 +180,18 @@ export function SearchBar({ compact = false, home = false, onOpenRequest }: Sear
               {indexState.status === 'ready' && query.length >= 2 && <CommandEmpty>일치하는 게시물이 없어요.</CommandEmpty>}
               {results.length > 0 && (
                 <CommandGroup aria-label="게시물 검색 결과" className="p-2">
-                  {results.map(({ id, title, image }) => (
+                  {results.map(({ id, title, image, url, categories }) => (
                     <CommandItem
                       key={id}
                       value={id}
                       onSelect={() => {
                         setOpen(false);
-                        router.push(`/posts/${id}`);
+                        const href = resultHref({ id, url }, issues);
+                        if (href?.startsWith("/issues/")) {
+                          rememberIssueVisit(href);
+                          router.push(href);
+                        }
+                        else if (href) window.location.assign(href);
                       }}
                       className="min-h-10 cursor-pointer"
                     >
@@ -199,6 +201,7 @@ export function SearchBar({ compact = false, home = false, onOpenRequest }: Sear
                         <File aria-hidden="true" className="mx-2.5 text-muted-foreground" />
                       )}
                       <span className="min-w-0 wrap-anywhere">{title}</span>
+                      {categories?.[0] && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{categories[0]}</span>}
                     </CommandItem>
                   ))}
                 </CommandGroup>

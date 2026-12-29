@@ -2,8 +2,9 @@ import CategoryFeedClient from '@/components/CategoryFeed.client';
 import { getPostsByCategory } from '@/lib/queries';
 import { developmentPreviewKey } from '@/lib/home-preview';
 import { CATEGORIES, previewFeed } from '@/lib/preview-feed';
+import { currentEdition } from '@/lib/discovery/server';
+import { timelineCard } from '@/lib/timeline-card';
 
-export const dynamic = 'force-static';
 export const dynamicParams = false;
 export const revalidate = false;
 
@@ -45,7 +46,8 @@ export default async function Page({ params }: PageProps) {
 
   const range: "3h" | "6h" | "24h" | "1w" = '24h'; // Hardcode to default range
 
-  const preview = developmentPreviewKey();
+  const edition = await currentEdition();
+  const preview = edition?.preview ? edition.key : developmentPreviewKey();
   const initialPosts = preview
     ? (await previewFeed(preview, category, range, 1)).posts
     : await getPostsByCategory(category, { page: 1, pageSize: 30, range });
@@ -55,7 +57,7 @@ export default async function Page({ params }: PageProps) {
   return <CategoryFeedClient
     category={category}
     categoryLabel={categoryLabel}
-    initialPosts={initialPosts}
+    initialPosts={initialPosts.map(timelineCard)}
     initialRange={range}
     preview={Boolean(preview)}
   />;

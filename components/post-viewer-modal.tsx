@@ -2,8 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react';
 import { useModal } from '@/context/modal-context';
-import type { Post } from '@/lib/types';
-import { PostDetail } from '@/components/post-detail';
+import { PostDetail, type ModalArticle } from '@/components/post-detail';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ScrollProgress } from '@/components/animate-ui/components/scroll-progress';
@@ -18,17 +17,13 @@ const isTyping = (el: Element | null) => {
 
 
 // Helper function to fetch a single post from the static JSON files
-async function getStaticPost(id: string): Promise<Post | null> {
+async function getStaticPost(id: string): Promise<ModalArticle | null> {
   try {
     const res = await fetch(`/data/posts/v1/${id}.json`);
-    if (!res.ok) {
-      console.error(`Failed to fetch post data for id: ${id}`);
-      return null;
-    }
-    const data = await res.json();
-    return data as Post;
-  } catch (error) {
-    console.error(error);
+    if (!res.ok) return null;
+    const data: ModalArticle = await res.json();
+    return data.id === id && Array.isArray(data.embeds) ? data : null;
+  } catch {
     return null;
   }
 }
@@ -49,7 +44,7 @@ function PostDetailSkeleton() {
 
 export function PostViewerModal() {
   const { isOpen, closeModal, postId, navigateToPost } = useModal();
-  const [postResult, setPostResult] = useState<{ requestedId: string; post: Post | null } | null>(null);
+  const [postResult, setPostResult] = useState<{ requestedId: string; post: ModalArticle | null } | null>(null);
   const post = isOpen && postResult?.requestedId === postId ? postResult.post : null;
   const isLoading = isOpen && !!postId && postResult?.requestedId !== postId;
   const [showHelp, setShowHelp] = useState(false);
@@ -71,9 +66,6 @@ export function PostViewerModal() {
   useEffect(() => {
     if (!isOpen || !postId || !post) return;
     markPostAsRead({ id: post.id, title: post.title, url: post.url });
-    if (post.id !== postId) {
-      markPostAsRead({ id: postId, title: post.title, url: post.url });
-    }
   }, [isOpen, postId, post]);
 
   // Scroll to top when post changes
@@ -177,15 +169,15 @@ export function PostViewerModal() {
         className="w-screen max-w-screen sm:w-screen sm:max-w-screen md:max-w-4xl h-[90dvh] md:h-5/6 p-0 flex flex-col rounded-none sm:rounded-none md:rounded-lg top-0 left-0 translate-x-0 translate-y-0 md:left-1/2 md:top-1/2 md:-translate-x-1/2 md:-translate-y-1/2"
       >
         <DialogHeader className="sr-only">
-          <DialogTitle>{post?.title || "Loading..."}</DialogTitle>
-          <DialogDescription>Post content</DialogDescription>
+          <DialogTitle>{post?.title || "불러오는 중..."}</DialogTitle>
+          <DialogDescription>글 내용</DialogDescription>
         </DialogHeader>
 
         <ScrollProgress ref={contentRef} className="flex-1 p-0">
           {isLoading && <PostDetailSkeleton />}
-          {!isLoading && post && <PostDetail post={post as unknown as Parameters<typeof PostDetail>[0]['post']} inDialog={true} />}
+          {!isLoading && post && <PostDetail key={post.id} post={post} onBack={closeModal} />}
           {!isLoading && postId && !post && (
-            <div className="p-6 text-center">Post not found or failed to load.</div>
+            <div className="p-6 text-center">글을 불러오지 못했어요.</div>
           )}
         </ScrollProgress>
 

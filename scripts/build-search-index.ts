@@ -3,7 +3,7 @@ import "dotenv/config";
 
 import fs from 'fs/promises';
 import path from 'path';
-import MiniSearch from 'minisearch';
+import { buildSearchDocuments } from '../lib/search-documents';
 import { getAllPostsForSearch } from '../lib/queries';
 
 async function buildSearchIndex() {
@@ -13,15 +13,7 @@ async function buildSearchIndex() {
   const documents = await getAllPostsForSearch();
   console.log(`Fetched ${documents.length} documents to index.`);
 
-  // 2. Create a minisearch instance
-  const miniSearch = new MiniSearch({
-    fields: ['title', 'content', 'keywords'], // fields to index for full-text search
-    storeFields: ['id', 'title', 'image'], // fields to store in the index and return with search results
-    idField: 'id',
-  });
-
-  // 3. Add documents to the index
-  miniSearch.addAll(documents);
+  const miniSearch = buildSearchDocuments(documents);
   console.log('Finished indexing documents.');
 
   // 4. Serialize the index to a JSON string

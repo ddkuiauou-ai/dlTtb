@@ -1,10 +1,6 @@
-// 현재는 로컬 PostgreSQL만 사용
-// Neon 사용 시: NEON_SETUP.md 참고하여 변경
-
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 
-// 환경 변수 로드 (.env에 정의)
 const pool = new Pool({
   host: process.env.POSTGRES_HOST,
   port: Number(process.env.POSTGRES_PORT),
@@ -13,7 +9,8 @@ const pool = new Pool({
   database: process.env.POSTGRES_DB,
 });
 
-// Drizzle ORM 인스턴스 (dev 환경에서만 logger 활성화)
-export const db = process.env.NODE_ENV !== "production"
-  ? drizzle(pool, { logger: true })
-  : drizzle(pool);
+// Keep private home keys and source lists out of logs, including during development.
+export const db = drizzle(pool);
+
+// A read-only transaction can share one consistent snapshot across queries.
+export type HomeReader = Pick<typeof db, "select" | "execute">;

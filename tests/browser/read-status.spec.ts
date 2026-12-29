@@ -69,6 +69,22 @@ async function assertReadMetrics(page: Page, read: number) {
   })).toEqual({ read, totalIsConsistent: true });
 }
 
+test('modal returns to its list without a legacy detail or comment detour', async ({ page }) => {
+  await openFeed(page);
+  const url = page.url();
+  const modal = page.getByRole('dialog');
+  await page.getByRole('button', { name: '검증 모달 열기' }).click();
+  await shownPost(page, posts[0].id);
+  await page.keyboard.press('ArrowRight');
+  await shownPost(page, posts[1].id);
+  await expect(modal.getByRole('button', { name: /^댓글/ })).toHaveCount(0);
+  await expect(modal.locator('a[href^="/posts/"]')).toHaveCount(0);
+  await modal.getByRole('button', { name: '목록으로 돌아가기' }).click();
+  await expect(modal).toHaveCount(0);
+  await expect(page).toHaveURL(url);
+  await expect(card(page, posts[0].id)).toBeInViewport();
+});
+
 test('modal keyboard navigation saves each displayed post and mutes its feed title', async ({ page }) => {
   await openFeed(page);
   const unreadColor = await card(page, posts[3].id).locator('.post-title').evaluate(element => getComputedStyle(element).color);

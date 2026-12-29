@@ -1019,7 +1019,7 @@ test.describe('reading on a touch screen', () => {
     expect(context.pages()).toHaveLength(1);
   });
 
-  test('one thumbnail tap opens a wide photo and the original stays in the same tab', async ({ page, context }) => {
+  test('one thumbnail tap opens a wide photo with one route back to the list', async ({ page, context }) => {
     const detail = readerFixture(2, true);
     let requests = 0;
     await page.route('**/data/posts/v1/fixture-normal-002.json', route => {
@@ -1030,7 +1030,6 @@ test.describe('reading on a touch screen', () => {
       contentType: 'image/svg+xml',
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><rect width="480" height="320" fill="#865baf"/></svg>',
     }));
-    await page.route(detail.url, route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<h1>원문 화면</h1>' }));
     await page.goto(compactFeedPath);
 
     expect(requests).toBe(0);
@@ -1044,12 +1043,8 @@ test.describe('reading on a touch screen', () => {
     await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(480);
     expect((await photo.boundingBox())!.width).toBeGreaterThanOrEqual(320);
 
-    await page.getByRole('link', { name: '원문 보기' }).tap();
-    await expect(page).toHaveURL(detail.url);
-    await expect(page.getByRole('heading', { name: '원문 화면' })).toBeVisible();
+    await expect(page.getByRole('link', { name: /원문/ })).toHaveCount(0);
     expect(context.pages()).toHaveLength(1);
-    await page.goBack();
-    await expect(page.getByRole('heading', { name: detail.title, level: 1 })).toBeVisible();
     await page.getByRole('button', { name: '목록으로 돌아가기' }).tap();
     await expect(page).toHaveURL(/\/test-feed\/?\?compact=1(?:&|$)/);
     await expect(compactCard(page, 2)).toBeVisible();
@@ -1088,7 +1083,7 @@ test('reader can retry a temporary detail failure using the keyboard', async ({ 
   await page.goto(compactFeedPath);
   await compactCard(page, 1).press('Enter');
 
-  await expect(page.getByRole('link', { name: '원문 보기' })).toHaveAttribute('href', detail.url);
+  await expect(page.getByRole('link', { name: /원문/ })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '글을 불러오지 못했어요.', level: 1 })).toBeVisible();
   shouldFail = false;
   await page.getByRole('button', { name: '다시 시도' }).press('Enter');

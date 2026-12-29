@@ -18,6 +18,97 @@ async function expectReturnRing(card: Locator, reducedMotion = false) {
   })).toEqual({ rainbow: true, visible: true, animated: true, halo: !reducedMotion, radius: '0px', pointerEvents: 'none' });
 }
 
+for (const width of [390, 1440]) {
+  test(`복귀와 광고 자리, 추천과 이어지는 최신 글의 순서 ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const details = await mockOriginals(page);
+    const posts = makeFixturePosts('normal');
+    const feed = page.getByTestId('feed').locator('[data-virtual-feed]');
+    await page.goto(`${home}&inserts=1&page=2`);
+    const start = feed.locator('#post-' + posts[40].id);
+    await expect(start).toBeInViewport();
+    await expect.poll(() => start.evaluate(el => el.getBoundingClientRect().top)).toBeLessThan(110);
+    const goTo = async (card: Locator) => {
+      await expect.poll(async () => {
+        if (await card.count()) return true;
+        await page.mouse.wheel(0, 440);
+        return false;
+      }, { intervals: [80, 120, 180] }).toBe(true);
+      await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      await expect(card).toBeInViewport();
+    };
+    const visit = async (card: Locator) => {
+      const link = card.locator('a.post-thumbnail-link').first();
+      await link.focus();
+      await expect(link).toBeInViewport();
+      // Measure at activation. Keyboard focus may itself scroll an overscanned card.
+      await link.evaluate(el => el.addEventListener('click', () => {
+        sessionStorage.setItem('fixtureActivationTop', String(el.closest('.post-anchor')!.getBoundingClientRect().top));
+      }, { once: true, capture: true }));
+      await link.press('Enter');
+      await expect(page.getByRole('heading', { name: 'Original article' })).toBeVisible();
+      await page.goBack();
+      await expect(link).toBeFocused();
+      await expectReturnRing(card);
+      await expect(feed.locator('.restore-glow')).toHaveCount(1);
+      const top = await page.evaluate(() => Number(sessionStorage.getItem('fixtureActivationTop')));
+      expect(top).toBeGreaterThan(0);
+      expect(top).toBeLessThan(844);
+      await expect.poll(() => card.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+    };
+    const suggestion = feed.locator('#post-fixture-pause-002');
+    await goTo(suggestion);
+    await visit(suggestion);
+    const next = feed.locator('#post-' + posts[72].id);
+    if (width === 390) {
+      // Move again while the return animation is running.
+      const before = await page.evaluate(() => scrollY);
+      await page.mouse.wheel(0, 360);
+      await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(before + 300);
+    }
+    await goTo(next);
+    const slot = feed.locator('[data-ad-after="72"]');
+    await expect(slot).toBeInViewport();
+    await expect(slot.locator('a,button,.post-anchor')).toHaveCount(0);
+    const gap = () => next.evaluate((el, id) => el.getBoundingClientRect().top -
+      document.getElementById('post-' + id)!.getBoundingClientRect().bottom, posts[71].id);
+    await expect.poll(gap).toBeCloseTo(101, 0);
+    await expect(feed.locator('.restore-glow')).toHaveCount(0);
+    await expect(slot).toBeInViewport();
+    await visit(next);
+    await expect.poll(gap).toBeCloseTo(101, 0);
+    await expect(page).toHaveURL(/page=2/);
+    const ids = await feed.locator('.post-anchor').evaluateAll(els => els.map(el => el.id));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(details).toEqual([]);
+  });
+}
+
+test('교체된 추천이 사라져도 최신 글 전체를 다시 요청하지 않는다', async ({ page }) => {
+  // At 1440x983 the regular two-column feed already needs pages 2 and 3
+  // for its viewport buffer, even without a return. Keep 28 rows in reserve.
+  await page.setViewportSize({ width: 390, height: 625 });
+  await mockOriginals(page);
+  await page.goto(home + '&inserts=1');
+  const suggestion = page.locator('#post-fixture-pause-001');
+  await expect(suggestion).toBeVisible();
+  await suggestion.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  const y = await page.evaluate(() => scrollY);
+  await suggestion.locator('a.post-thumbnail-link').first().press('Enter');
+  await expect(page.getByRole('heading', { name: 'Original article' })).toBeVisible();
+  const requests: string[] = [];
+  // Page 2 is warmed on every fresh mount and may already be in IndexedDB.
+  // Traversing the feed for a non-existent ID would necessarily request page 3.
+  page.on('request', r => { if (r.url().includes('/api/test-feed/normal/page-3.json')) requests.push(r.url()); });
+  // Same list in a new document after a rebuild that retired the suggestion.
+  await page.goto(home, { waitUntil: 'networkidle' });
+  await expect(page.locator('[data-virtual-feed]')).toBeVisible();
+  await expect(suggestion).toHaveCount(0);
+  await expect(page.locator('.restore-glow')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeCloseTo(y, 0);
+  expect(requests).toEqual([]);
+});
+
 async function mockOriginals(page: Page) {
   const details: string[] = [];
   await page.route('**/data/posts/v1/**', route => {
@@ -118,6 +209,65 @@ test('mouse Back from a guest original restores a two-column card near a page bo
   await expect.poll(() => card.evaluate((el, before) => Math.abs(el.getBoundingClientRect().top - before), top)).toBeLessThanOrEqual(2);
   expect(details).toEqual([]);
 });
+
+for (const width of [390, 1440]) {
+  test(`guest Back with reserved space between measured rows at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const details = await mockOriginals(page);
+    const posts = makeFixturePosts('normal');
+    const target = posts[FIXTURE_PAGE_SIZE];
+    const previous = posts[FIXTURE_PAGE_SIZE - 1];
+    const feed = page.getByTestId('feed');
+    const card = feed.locator(`#post-${target.id}`);
+    const link = card.getByRole('link');
+
+    // Model fixed recommendation and ad space inside measured wrappers, never
+    // as posts. Apply the same geometry on a fresh document after Back.
+    await page.addInitScript(css => {
+      if (location.pathname.replace(/\/$/, '') !== '/test-feed') return;
+      document.addEventListener('DOMContentLoaded', () => {
+        const style = document.createElement('style');
+        style.textContent = css;
+        document.head.append(style);
+      }, { once: true });
+    }, posts.flatMap(({ id }, index) => {
+      if ((index + 1) % (FIXTURE_PAGE_SIZE / 2) !== 0 || index === posts.length - 1) return [];
+      const pageEnd = (index + 1) % FIXTURE_PAGE_SIZE === 0;
+      return `[data-virtual-feed] [data-index]:has(#post-${id})::after {
+        content: ""; display: block; height: ${pageEnd ? 248 : 132}px;
+      }`;
+    }).join('\n'));
+
+    await page.goto(`${home}&top=629&page=2`);
+    await expect(card).toBeInViewport();
+    await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const gap = () => card.evaluate((el, id) => el.getBoundingClientRect().top -
+      el.closest('[data-virtual-feed]')!.querySelector(`#post-${id}`)!.getBoundingClientRect().bottom, previous.id);
+    await expect.poll(gap).toBeCloseTo(249, 0); // Includes the 1px separator.
+    const before = await card.evaluate(el => el.getBoundingClientRect().top);
+    await link.press('Enter');
+    await expect(page).toHaveURL(target.url);
+    await page.goBack();
+    await expect(link).toBeFocused();
+    await expectReturnRing(card);
+    await expect(feed.locator('.restore-glow')).toHaveCount(1);
+    await expect.poll(gap).toBeCloseTo(249, 0);
+    const drift = () => card.evaluate((el, y) => Math.abs(el.getBoundingClientRect().top - y), before);
+    await expect.poll(drift).toBeLessThanOrEqual(2);
+    await expect(card).not.toHaveClass(/\brestore-glow\b/);
+    expect(await drift()).toBeLessThanOrEqual(2);
+
+    const last = feed.locator(`#post-${posts.at(-1)!.id}`);
+    await expect.poll(async () => {
+      await page.mouse.wheel(0, 10000);
+      return last.isVisible();
+    }).toBe(true);
+    await expect(last).toBeInViewport();
+    await expect(page).toHaveURL(/[?&]page=3(?:&|$)/);
+    expect(await page.evaluate(() => window.__FEED_NAV__?.get('/api/test-feed/normal')?.getIds())).toEqual(posts.map(p => p.id));
+    expect(details).toEqual([]);
+  });
+}
 
 test('a late resize above the highlighted card preserves its return position', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 880 });

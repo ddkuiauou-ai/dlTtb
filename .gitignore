@@ -2,6 +2,8 @@
 
 # dependencies
 /node_modules
+# Bun generates this locally when importing the CI pnpm lockfile.
+/bun.lock
 
 # next.js
 /.next/
@@ -35,3 +37,6 @@ next-env.d.ts
 # browser test artifacts
 /test-results/
 /playwright-report/
+
+# Private discovery index, generated editions, attachments and local checks
+/.mobom/

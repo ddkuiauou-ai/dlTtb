@@ -1,39 +1,32 @@
+import { redirect } from 'next/navigation';
 import { getPostsByKeyword, getTopKeywords } from '@/lib/queries';
-import KeywordFeed from '@/components/KeywordFeed.client';
-import type { Range } from '@/lib/types';
+import CategoryFeed from '@/components/CategoryFeed.client';
+import { FeedShell } from '@/components/feed-shell';
+import { DiscoveryLinks } from '@/context/home-post-links';
+import { currentEdition } from '@/lib/discovery/server';
+import { publishedIssues } from '@/lib/discovery/edition';
+import { timelineCard } from '@/lib/timeline-card';
 
-export const dynamic = 'force-static';
 export const dynamicParams = false;
 export const revalidate = false;
 
 export async function generateStaticParams() {
   const topKeywords = await getTopKeywords(50);
-  return topKeywords.map(({ keyword }) => ({
-    keyword: encodeURIComponent(keyword),
-  }));
+  return topKeywords.map(({ keyword }) => ({ keyword }));
 }
 
-type PageProps = {
-  params: Promise<{
-    keyword: string;
-  }>;
-};
+export default async function Page({ params }: { params: Promise<{ keyword: string }> }) {
+  const { keyword: slug } = await params;
+  const keyword = decodeURIComponent(slug);
+  const edition = await currentEdition();
+  if (edition?.preview) redirect(`/search/?q=${encodeURIComponent(keyword)}`);
 
-export default async function Page({ params }: PageProps) {
-  try {
-    const { keyword: slug } = await params;
-    const decodedKeyword = decodeURIComponent(slug);
-
-    const initialRange: Range = '1w'; // Default range
-    const initialPosts = await getPostsByKeyword(decodedKeyword, { page: 1, pageSize: 20, range: initialRange });
-
-    return <KeywordFeed
-      initialPosts={initialPosts}
-      keyword={decodedKeyword}
-      initialRange={initialRange}
-    />;
-  } catch (error) {
-    console.error("Error in keyword page render:", error);
-    return <div>Error rendering page. See build logs for details.</div>
-  }
+  const posts = await getPostsByKeyword(keyword, { page: 1, pageSize: 20, range: '1w' });
+  return (
+    <DiscoveryLinks issues={publishedIssues(edition)}>
+      <FeedShell>
+        <CategoryFeed keyword={keyword} initialPosts={posts.map(timelineCard)} initialRange="1w" />
+      </FeedShell>
+    </DiscoveryLinks>
+  );
 }

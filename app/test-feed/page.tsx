@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import CategoryFeed from '@/components/CategoryFeed.client';
 import { HeaderClient } from '@/components/header-client';
 import PostGrid from '@/components/post-grid';
+import { DiscoveryInserts } from '@/components/discovery-inserts';
 import { CommunityDisplayNamesProvider } from '@/context/community-display-names';
 import { HomePostLinks } from '@/context/home-post-links';
 import { FIXTURE_PAGE_SIZE, makeFixturePosts } from '@/lib/testing/feed-fixture';
@@ -106,12 +107,17 @@ export default async function TestFeedPage({ searchParams }: { searchParams: Pro
   ) : undefined;
   const feed = <FeedFixture scenario={value('scenario', 'normal')} topHeight={Number(value('top', compact ? '0' : '629'))} mixed={value('mixed', '0') === '1'} legacy={value('legacy', '0') === '1'} columns={value('columns', '2')} emptySeed={value('emptySeed', '0') === '1'} fixed={value('fixed', compact ? '0' : '1') === '1'} naturalUpper={value('naturalUpper', '0') === '1'} communities={communities} compact={compact} issueSection={issueSection} communityPaging={compact && value('paging', '0') === '1'} />;
 
+  const body = compact && value('inserts', '0') === '1' ? (
+    <DiscoveryInserts pause={makeFixturePosts('pause', 3)} again={makeFixturePosts('again', 2)} slots>
+      {feed}
+    </DiscoveryInserts>
+  ) : feed;
   return (
     <>
       {communities && <HeaderClient communities={communities} homeControls={compact} />}
       {compact || value('shortNames', '0') === '1' ? (
         <CommunityDisplayNamesProvider shortNames={fixtureShortNames}>
-          {compact && value('home', '0') === '1' ? <HomePostLinks>{feed}</HomePostLinks> : feed}
+          {compact && value('home', '0') === '1' ? <HomePostLinks>{body}</HomePostLinks> : body}
         </CommunityDisplayNamesProvider>
       ) : feed}
     </>

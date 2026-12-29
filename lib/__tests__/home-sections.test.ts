@@ -46,7 +46,7 @@ function fixture(t: TestContext, build = false) {
       ["peer", "https://example.com/peer", "Related trial post", "peer-site", 0, 0, 0, postTime, "", "", "Readable text"],
     ].filter(([id]) => params.includes(id)) };
     if (text.includes("FROM selected_home_issues")) {
-      assert.match(text, /p\.id = ANY\(\$\d+::text\[\]\)/);
+      assert.match(text, /p\.id IN \(SELECT unnest\(\$\d+::text\[\]\)\)/);
       issueLookups.push(params);
       return { rows: issueMembers };
     }

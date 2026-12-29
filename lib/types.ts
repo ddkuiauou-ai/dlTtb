@@ -1,4 +1,6 @@
 export type HomeIssueMember = {
+  timestamp?: number;
+  comments?: number | null;
   id: string;
   title: string;
   communityId: string;
@@ -25,6 +27,9 @@ export type ThumbnailMeta = {
 };
 
 export type Post = {
+  /** Present only when this generation has an independently published page. */
+  issueId?: string;
+  discovery?: { category?: string; sites: number; label: string };
   id: string;
   url: string;
   title: string;
@@ -54,7 +59,7 @@ export type Post = {
   alternatives?: Post[];
   readerAvailable?: boolean;
   home?: {
-    section: "rising" | "spotlight" | "today" | "week";
+    section: "rising" | "spotlight" | "today" | "week" | "feature" | "spread" | "pause" | "again";
     slot: number; initial: boolean; firstGrowthAt?: number; windowEnd: number; computedAt: number; version: string; preview: boolean;
   };
 };
